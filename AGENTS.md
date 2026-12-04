@@ -64,7 +64,8 @@ No formatter, linter, or typecheck step is configured — build + test is the ve
 ## Repo and ops
 
 - Public GitHub repo: `https://github.com/Tff27/LaneFight`, branch `main`.
-- No CI yet. When adding workflows, `dotnet build` + `dotnet test` is the whole pipeline.
+- CI is `.github/workflows/core.yml` (push to `main` and every PR): restore, Release
+  build, Release test, TRX artifact. That is the whole pipeline.
 - `bin/`, `obj/`, and `artifacts/` are ignored. Unity's generated `.csproj`/`.sln` are
   ignored only under `src/LaneFight.Client.Unity`; the root `LaneFight.sln` is tracked.
 - git-lfs is not installed; LFS rules in `.gitattributes` are commented out.

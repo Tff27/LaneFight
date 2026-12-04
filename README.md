@@ -1,5 +1,7 @@
 # LaneFight
 
+[![Core CI](https://github.com/Tff27/LaneFight/actions/workflows/core.yml/badge.svg)](https://github.com/Tff27/LaneFight/actions/workflows/core.yml)
+
 **A multiplayer, lane-based 3D game in the spirit of Pokémon Unite.**
 
 LaneFight is a pet project about building a real-time, team-based game with a
