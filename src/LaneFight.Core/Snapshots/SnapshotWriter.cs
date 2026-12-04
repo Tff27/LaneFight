@@ -22,7 +22,9 @@ namespace LaneFight.Core.Snapshots
             return HeaderSize + (HeroSize * heroCount);
         }
 
-        public static int Write(MatchSnapshot snapshot, byte[] buffer)
+        public static int Write(MatchSnapshot snapshot, byte[] buffer) => Write(snapshot, buffer, 0);
+
+        public static int Write(MatchSnapshot snapshot, byte[] buffer, int offset)
         {
             if (snapshot == null)
             {
@@ -34,13 +36,18 @@ namespace LaneFight.Core.Snapshots
                 throw new ArgumentNullException(nameof(buffer));
             }
 
-            int required = MaxSizeFor(snapshot.Heroes.Length);
-            if (buffer.Length < required)
+            if (offset < 0 || offset > buffer.Length)
             {
-                throw new ArgumentException("Buffer must be at least " + required + " bytes.", nameof(buffer));
+                throw new ArgumentOutOfRangeException(nameof(offset));
             }
 
-            ByteWriter writer = new ByteWriter(buffer);
+            int required = MaxSizeFor(snapshot.Heroes.Length);
+            if (buffer.Length - offset < required)
+            {
+                throw new ArgumentException("Buffer must have at least " + required + " bytes available.", nameof(buffer));
+            }
+
+            ByteWriter writer = new ByteWriter(buffer, offset);
             writer.WriteUInt32(Magic);
             writer.WriteUInt16(Version);
             writer.WriteInt32(snapshot.Tick);
@@ -62,7 +69,7 @@ namespace LaneFight.Core.Snapshots
                 writer.WriteInt32(hero.Deaths);
             }
 
-            return writer.Position;
+            return writer.Position - offset;
         }
     }
 
@@ -70,10 +77,15 @@ namespace LaneFight.Core.Snapshots
     {
         private readonly byte[] _buffer;
 
-        public ByteWriter(byte[] buffer)
+        public ByteWriter(byte[] buffer, int offset)
         {
             _buffer = buffer ?? throw new ArgumentNullException(nameof(buffer));
-            Position = 0;
+            if (offset < 0 || offset > buffer.Length)
+            {
+                throw new ArgumentOutOfRangeException(nameof(offset));
+            }
+
+            Position = offset;
         }
 
         public int Position { get; private set; }

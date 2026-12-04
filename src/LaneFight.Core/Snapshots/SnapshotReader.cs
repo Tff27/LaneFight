@@ -6,14 +6,16 @@ namespace LaneFight.Core.Snapshots
 {
     public static class SnapshotReader
     {
-        public static MatchSnapshot Read(byte[] buffer, int length)
+        public static MatchSnapshot Read(byte[] buffer, int length) => Read(buffer, 0, length);
+
+        public static MatchSnapshot Read(byte[] buffer, int offset, int length)
         {
             if (buffer == null)
             {
                 throw new ArgumentNullException(nameof(buffer));
             }
 
-            ByteReader reader = new ByteReader(buffer, length);
+            ByteReader reader = new ByteReader(buffer, offset, length);
 
             uint magic = reader.ReadUInt32();
             if (magic != SnapshotWriter.Magic)
@@ -59,23 +61,28 @@ namespace LaneFight.Core.Snapshots
     internal struct ByteReader
     {
         private readonly byte[] _buffer;
-        private readonly int _length;
+        private readonly int _end;
 
-        public ByteReader(byte[] buffer, int length)
+        public ByteReader(byte[] buffer, int offset, int length)
         {
             if (buffer == null)
             {
                 throw new ArgumentNullException(nameof(buffer));
             }
 
-            if (length < 0 || length > buffer.Length)
+            if (offset < 0 || offset > buffer.Length)
+            {
+                throw new ArgumentOutOfRangeException(nameof(offset));
+            }
+
+            if (length < 0 || length > buffer.Length - offset)
             {
                 throw new ArgumentOutOfRangeException(nameof(length));
             }
 
             _buffer = buffer;
-            _length = length;
-            Position = 0;
+            _end = offset + length;
+            Position = offset;
         }
 
         public int Position { get; private set; }
@@ -111,7 +118,7 @@ namespace LaneFight.Core.Snapshots
 
         private void Ensure(int count)
         {
-            if (Position + count > _length)
+            if (Position + count > _end)
             {
                 throw new InvalidDataException("Snapshot is truncated.");
             }

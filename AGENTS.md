@@ -10,8 +10,12 @@ netcode — it is the accepted design and records the Unity/Godot/MonoGame trade
 - Build: `dotnet build LaneFight.sln`
 - Test: `dotnet test LaneFight.sln`
 - One test class: `dotnet test tests/LaneFight.Core.Tests --filter "FullyQualifiedName~MatchDeterminismTests"`
+- One network test: `dotnet test tests/LaneFight.Net.Tests --filter "FullyQualifiedName~NetworkSessionTests"`
 - Release tests (closer to IL2CPP behaviour): `dotnet test -c Release`
 - Server smoke run: `dotnet run --project src/LaneFight.Server`
+- UDP host: `dotnet run --project src/LaneFight.Server -- --host --port 7777`
+- Loopback host+client demo: `dotnet run --project src/LaneFight.Server -- --loopback`
+- Console client: `dotnet run --project src/LaneFight.Client.Console -- --connect 127.0.0.1:7777`
 - Copy shared DLLs for Unity: `.\tools\build-core.ps1`
 
 Warnings are errors (`TreatWarningsAsErrors`); a successful build must have 0 warnings.
@@ -20,11 +24,15 @@ No formatter, linter, or typecheck step is configured — build + test is the ve
 ## Layout
 
 - `src/LaneFight.Core` — pure simulation: `Vec2`, `Rng`, `Match` tick loop, snapshots.
-- `src/LaneFight.Net` — protocol constants and `ITransport`; no engine types.
-- `src/LaneFight.Host` — authoritative `MatchHost` facade used by listen and dedicated modes.
-- `src/LaneFight.Server` — console entrypoint (`net11.0`).
+- `src/LaneFight.Net` — `MessageCodec`, protocol constants, `ITransport`, loopback and
+  LiteNetLib transports; no engine types.
+- `src/LaneFight.Host` — authoritative `MatchHost` plus `NetworkMatchHost`/`NetworkMatchClient`.
+- `src/LaneFight.Server` — console entrypoint (`net11.0`): smoke, UDP host, loopback demo.
+- `src/LaneFight.Client.Console` — scripted console client (`net11.0`).
 - `tests/LaneFight.Core.Tests` — xUnit (`net11.0`); `TestWorld` builds configs and scripted inputs.
-- Dependency direction is `Core <- Net <- Host <- {Server, Unity client}`.
+- `tests/LaneFight.Net.Tests` — xUnit (`net11.0`): message codecs, loopback/UDP transports,
+  in-process host/client sessions.
+- Dependency direction is `Core <- Net <- Host <- {Server, Client.Console, Unity client}`.
 - `src/LaneFight.Client.Unity` does not exist yet and Unity Hub is not installed; do not
   attempt Unity builds. `build-core.ps1` falls back to `artifacts/unity-plugins/LaneFight`.
 
@@ -50,6 +58,22 @@ No formatter, linter, or typecheck step is configured — build + test is the ve
   `0x4E53464C`, version 1. MessagePack is planned for messages but not implemented.
 - Adding a snapshot field means updating writer, reader, `MaxSizeFor`, and the round-trip
   tests together. Bump `Version` for incompatible layout changes.
+- `SnapshotWriter.Write`/`SnapshotReader.Read` take `(buffer, offset, ...)` so a snapshot
+  can follow the one-byte message type. `MaxSizeFor` does not include that byte; callers
+  must allocate `1 + SnapshotWriter.MaxSizeFor(heroCount)`.
+- M1 wire messages are in `LaneFight.Net.Messages`: `Hello` (1), `Welcome` (2), `Input` (3),
+  `Snapshot` (4). Little-endian, fixed size for control messages, snapshot payload is the
+  raw snapshot codec. Unknown types and malformed/truncated packets return `false` from
+  `MessageCodec.TryRead*`; never throw on remote data.
+- `NetworkMatchHost` assigns player ids in Hello order (player id == hero id), sends
+  `Welcome` reliably, and broadcasts one snapshot per tick unreliably. It drops input from
+  unassigned peers, input whose `PlayerId` does not match the peer slot, and unknown
+  message types. It keeps only the newest input per player per tick and drains at most
+  256 packets per tick.
+- `NetworkMatchClient` sends `Hello` on connect, stores the newest snapshot, and sends
+  input for `Tick + 1`. No prediction or interpolation yet (M3).
+- LiteNetLib is 2.1.5 with `EventBasedNetListener`; call `reader.Recycle()` after copying
+  inbound bytes. `LiteNetLibTransport.LocalPort` exposes the bound port (use `0` in tests).
 - Dead heroes are skipped entirely (no movement, no attacks); respawn is not implemented.
 
 ## Testing
@@ -60,6 +84,10 @@ No formatter, linter, or typecheck step is configured — build + test is the ve
   for combat tests instead of adding position setters to `Hero`.
 - `LaneFight.Core.Tests` must stay engine-free; simulation tests run without Unity.
 - Snapshot tests expect `InvalidDataException` for bad magic and truncation.
+- `LaneFight.Net.Tests` includes one real UDP handshake/packet test on `127.0.0.1` with a
+  5-second deadline; keep network tests bounded and polling-based, not `Sleep`-timed.
+- Session tests must create `NetworkMatchHost` and `NetworkMatchClient` before calling
+  `LoopbackTransport.Connect()`, otherwise the host misses the `PeerConnected` event.
 
 ## Repo and ops
 

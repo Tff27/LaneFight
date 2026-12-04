@@ -35,4 +35,13 @@ foreach ($project in $projects) {
     }
 }
 
+$netOutputDir = Join-Path $root "src\LaneFight.Net\bin\$Configuration\netstandard2.1"
+$liteNetLib = Join-Path $netOutputDir "LiteNetLib.dll"
+if (Test-Path $liteNetLib) {
+    Copy-Item $liteNetLib $pluginDir -Force
+}
+else {
+    Write-Warning "LiteNetLib.dll was not found in $netOutputDir; import it into Unity separately."
+}
+
 Write-Host "Shared DLLs written to $pluginDir"
