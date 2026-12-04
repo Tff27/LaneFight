@@ -1,0 +1,14 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <TargetFramework>net11.0</TargetFramework>
+    <AssemblyName>LaneFight.Client.Console</AssemblyName>
+    <RootNamespace>LaneFight.Client</RootNamespace>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\LaneFight.Host\LaneFight.Host.csproj" />
+  </ItemGroup>
+
+</Project>

@@ -1,3 +1,5 @@
+using System;
+
 namespace LaneFight.Net.Transport
 {
     /// <summary>
@@ -6,6 +8,10 @@ namespace LaneFight.Net.Transport
     /// </summary>
     public interface ITransport
     {
+        event Action<PeerId>? PeerConnected;
+
+        event Action<PeerId>? PeerDisconnected;
+
         void Poll();
 
         void Send(PeerId peer, byte[] payload, int offset, int length, DeliveryMode mode);

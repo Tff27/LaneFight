@@ -127,7 +127,8 @@ dependencies beyond the BCL.
 - **No engine types in shared code.** `Vec2`/`Vec3` are project structs; no
   `UnityEngine.Vector3`, no `Transform`, no coroutines.
 - **IL2CPP stripping:** release builds strip managed code, so serializers must be
-  AOT-generated. MessagePack's `mpc` tool emits formatters at build time.
+  AOT-generated. M1 uses a hand-rolled little-endian codec that is AOT-safe; MessagePack's
+  `mpc` tool can replace it later without changing gameplay code.
 - **Float determinism is not required.** The server is authoritative, so client
   results are always reconciled against server snapshots. Fixed-point math is a
   future decision only if rollback netcode is ever added for a 1v1 mode.
@@ -148,6 +149,13 @@ dependencies beyond the BCL.
   version; mismatches are rejected with a clear reason.
 - Clients predict only their own hero; remote heroes are interpolated between
   snapshots. Reconciliation replays unacknowledged inputs.
+
+**M1 implementation:** `MessageCodec` carries `Hello`, `Welcome`, `Input`, and
+`Snapshot` messages. `NetworkMatchHost` assigns player ids, validates input, advances
+the match, and broadcasts a snapshot each tick; `NetworkMatchClient` stores the newest
+snapshot and sends input for the next tick. The snapshot payload still uses the raw
+snapshot codec, because delta compression and prediction are M3 work. Hand-rolled wire
+messages keep the shared libraries AOT-safe until a serializer generator is adopted.
 
 ### 6.2 Listen server vs dedicated server
 

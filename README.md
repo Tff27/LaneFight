@@ -8,21 +8,24 @@ LaneFight is a pet project about building a real-time, team-based game with a
 deterministic simulation at its core, an authoritative host, and a Unity client
 that renders what the simulation says is true.
 
-The playable client does not exist yet. What exists is the foundation that is
+The Unity client does not exist yet. What exists is the foundation that is
 painful to retrofit later: a fast, engine-free match simulation with tests that
-prove it replays exactly.
+prove it replays exactly, plus a working UDP host and console client.
 
 ## Status
 
-**M0 — simulation core: complete**
+**M1 — networking: complete**
 
 - 30 Hz fixed-tick match loop
 - Movement, arena bounds, basic attacks, cooldowns, kills and deaths
 - Deterministic RNG and replay-safe state hashing
 - Versioned binary snapshots
-- 20 tests covering determinism, replays, snapshots, and combat rules
+- Loopback and LiteNetLib UDP transports behind one `ITransport` boundary
+- Console host and client exchanging inputs and snapshots over UDP
+- 41 tests covering determinism, replays, snapshots, combat, message codecs,
+  transports, and live sessions
 
-The next milestone is M1: real UDP networking between a console host and client.
+The next milestone is M2: a Steam lobby and SDR handshake using App ID 480.
 
 ## Technology
 
@@ -31,7 +34,8 @@ The next milestone is M1: real UDP networking between a console host and client.
 | Simulation | C# on .NET Standard 2.1 |
 | Server and tests | .NET 11 |
 | Client (planned) | Unity 6 + URP |
-| Multiplayer (planned) | Steam P2P + SDR via Facepunch.Steamworks |
+| Multiplayer (development) | LiteNetLib over UDP |
+| Multiplayer (release, planned) | Steam P2P + SDR via Facepunch.Steamworks |
 | Distribution (planned) | Steam |
 
 Shared gameplay code targets .NET Standard 2.1 and C# 9 so Unity and IL2CPP can
@@ -41,21 +45,23 @@ consume it unchanged. The simulation never references `UnityEngine`.
 
 ```
 src/
-  LaneFight.Core/      Pure simulation: math, RNG, match loop, snapshots
-  LaneFight.Net/       Protocol constants and the transport abstraction
-  LaneFight.Host/      Authoritative match loop used by host and server
-  LaneFight.Server/    Console entry point
+  LaneFight.Core/          Pure simulation: math, RNG, match loop, snapshots
+  LaneFight.Net/           Message codec, protocol constants, transports
+  LaneFight.Host/          Authoritative match loop, network host and client
+  LaneFight.Server/        Console entry point: host and loopback demo
+  LaneFight.Client.Console/  Console client that plays over UDP
 tests/
-  LaneFight.Core.Tests/  xUnit tests for the simulation
+  LaneFight.Core.Tests/    xUnit tests for the simulation
+  LaneFight.Net.Tests/     xUnit tests for codecs, transports, sessions
 tools/
-  build-core.ps1       Builds shared DLLs for the Unity project
+  build-core.ps1           Builds shared DLLs for the Unity project
 docs/
-  adrs/                Architecture decision records
+  adrs/                    Architecture decision records
 ```
 
-Dependencies flow one way: `Core` → `Net` → `Host` → `{Server, Unity client}`.
-The client never talks to `Core` directly; it exchanges snapshots and inputs with
-the host, exactly as a remote player would.
+Dependencies flow one way: `Core` → `Net` → `Host` → `{Server, Client.Console,
+Unity client}`. The client never talks to `Core` directly; it exchanges snapshots
+and inputs with the host, exactly as a remote player would.
 
 ## Getting started
 
@@ -63,7 +69,7 @@ the host, exactly as a remote player would.
 
 - .NET SDK **11.0.100** (pinned by `global.json`)
 - PowerShell 7+ for the shared-DLL helper script
-- Unity 6 LTS later; it is not needed for M0
+- Unity 6 LTS later; it is not needed for M0 or M1
 
 ### Build and test
 
@@ -72,14 +78,34 @@ dotnet build LaneFight.sln
 dotnet test LaneFight.sln
 ```
 
-### Run the headless host
+### Run a UDP host
 
 ```powershell
-dotnet run --project src/LaneFight.Server
+dotnet run --project src/LaneFight.Server -- --host --port 7777
 ```
 
-The server advances a match for ten idle ticks and prints its tick, hero count,
-and state hash.
+The host advances a match at 30 Hz, prints a state hash once per second, and
+accepts clients on the chosen UDP port. Stop it with Ctrl+C.
+
+### Connect a console client
+
+In a second terminal:
+
+```powershell
+dotnet run --project src/LaneFight.Client.Console -- --connect 127.0.0.1:7777 --seconds 10
+```
+
+The client walks its hero in a circle, attacks every 45 ticks, and prints the
+position and health it receives from the host.
+
+### Try the loopback demo
+
+```powershell
+dotnet run --project src/LaneFight.Server -- --loopback
+```
+
+This runs a host and client in one process over the in-memory transport, which is
+useful on machines without network access and as a quick smoke check.
 
 ### Prepare DLLs for Unity
 
@@ -99,16 +125,28 @@ deterministic RNG is the only source of randomness. Running the same match twice
 with the same seed and inputs produces the same state hash — and the test suite
 checks exactly that.
 
-Snapshots are written as a small, versioned little-endian binary format. The
-wire format will grow into delta-compressed snapshots once networking exists.
+Snapshots are written as a small, versioned little-endian binary format and sent
+to clients inside `Snapshot` messages. Delta compression and interpolation arrive
+with M3.
+
+## How networking works
+
+The host owns the match. Clients send `Hello` with a protocol version, receive a
+`Welcome` with their player id, and then send `Input` messages at 30 Hz. The host
+validates each packet, advances one fixed tick, and broadcasts a `Snapshot` to
+every assigned player.
+
+Player ids are assigned by the host, never chosen by the client. Inputs carrying
+the wrong player id, unknown message types, truncated packets, and corrupt
+snapshots are dropped instead of being applied or throwing.
 
 ## Roadmap
 
 | # | Milestone | State |
 | --- | --- | --- |
 | M0 | Deterministic simulation, snapshots, replay tests | Done |
-| M1 | Loopback and LiteNetLib transports, console client and host | Next |
-| M2 | Steam lobby and SDR handshake with App ID 480 | Planned |
+| M1 | Loopback and LiteNetLib transports, console client and host | Done |
+| M2 | Steam lobby and SDR handshake with App ID 480 | Next |
 | M3 | Snapshot interpolation and local prediction | Planned |
 | M4 | Ten-bot soak test with RTT and bandwidth metrics | Planned |
 | M5 | Unity presentation over the same simulation | Planned |
