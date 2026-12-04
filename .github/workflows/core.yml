@@ -42,3 +42,60 @@ jobs:
           name: test-results
           path: '**/TestResults/*.trx'
           if-no-files-found: ignore
+
+  tag:
+    needs: build-and-test
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          fetch-tags: true
+
+      - name: Create beta version tag
+        shell: bash
+        run: |
+          set -eu
+
+          existing="$(git tag --points-at HEAD --list 'v0.*')"
+          if [ -n "$existing" ]; then
+            echo "HEAD is already tagged: $existing"
+            exit 0
+          fi
+
+          stable="$(git tag --list 'v[1-9]*' | sed -n '1p')"
+          if [ -n "$stable" ]; then
+            echo "Found non-beta tag '$stable'; automatic tagging stays on 0.x until the beta exit is agreed." >&2
+            exit 1
+          fi
+
+          latest="$(git tag --list 'v0.*.*' --sort=-v:refname | sed -n '1p')"
+          if [ -z "$latest" ]; then
+            next="0.0.0"
+          else
+            version="${latest#v}"
+            if ! [[ "$version" =~ ^0\.[0-9]+\.[0-9]+$ ]]; then
+              echo "Latest tag '$latest' is not a 0.x.y version." >&2
+              exit 1
+            fi
+
+            rest="${version#*.}"
+            minor="${rest%%.*}"
+            patch="${rest#*.}"
+            next="0.$minor.$((patch + 1))"
+          fi
+
+          tag="v$next"
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git tag --annotate "$tag" --message "LaneFight $next (beta)"
+          git push origin "$tag"
+
+          echo "Created tag $tag for $(git rev-parse --short HEAD)"
+          echo "### Tagged \`$tag\`" >> "$GITHUB_STEP_SUMMARY"
+
