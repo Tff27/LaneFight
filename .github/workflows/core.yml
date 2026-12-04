@@ -1,0 +1,105 @@
+name: Core
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: core-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build-and-test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Set up .NET
+        uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: 11.0.100
+
+      - name: Restore
+        run: dotnet restore LaneFight.sln
+
+      - name: Build
+        run: dotnet build LaneFight.sln -c Release --no-restore
+
+      - name: Test
+        run: dotnet test LaneFight.sln -c Release --no-build --logger "trx;LogFileName=test-results.trx"
+
+      - name: Upload test results
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: test-results
+          path: '**/TestResults/*.trx'
+          if-no-files-found: ignore
+
+  tag:
+    # v0.0.0, v0.0.1, ... after tests pass. Never 1.x without a beta exit decision.
+    needs: build-and-test
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          fetch-tags: true
+
+      - name: Create beta version tag
+        shell: bash
+        run: |
+          set -eu
+
+          existing="$(git tag --points-at HEAD --list 'v0.*')"
+          if [ -n "$existing" ]; then
+            echo "HEAD is already tagged: $existing"
+            exit 0
+          fi
+
+          stable="$(git tag --list 'v[1-9]*' | sed -n '1p')"
+          # Beta policy: automation only publishes 0.x. A 1.x tag means the beta
+          # exit was agreed, so this workflow must be updated deliberately.
+          if [ -n "$stable" ]; then
+            echo "Found non-beta tag '$stable'; automatic tagging stays on 0.x until the beta exit is agreed." >&2
+            exit 1
+          fi
+
+          latest="$(git tag --list 'v0.*.*' --sort=-v:refname | sed -n '1p')"
+          if [ -z "$latest" ]; then
+            next="0.0.0"
+          else
+            version="${latest#v}"
+            if ! [[ "$version" =~ ^0\.[0-9]+\.[0-9]+$ ]]; then
+              echo "Latest tag '$latest' is not a 0.x.y version." >&2
+              exit 1
+            fi
+
+            rest="${version#*.}"
+            minor="${rest%%.*}"
+            patch="${rest#*.}"
+            next="0.$minor.$((patch + 1))"
+          fi
+
+          tag="v$next"
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git tag --annotate "$tag" --message "LaneFight $next (beta)"
+          git push origin "$tag"
+
+          echo "Created tag $tag for $(git rev-parse --short HEAD)"
+          echo "### Tagged \`$tag\`" >> "$GITHUB_STEP_SUMMARY"
+

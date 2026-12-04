@@ -1,5 +1,7 @@
 # LaneFight
 
+[![Core CI](https://github.com/Tff27/LaneFight/actions/workflows/core.yml/badge.svg)](https://github.com/Tff27/LaneFight/actions/workflows/core.yml)
+
 **A multiplayer, lane-based 3D game in the spirit of Pokémon Unite.**
 
 LaneFight is a pet project about building a real-time, team-based game with a
@@ -113,6 +115,15 @@ wire format will grow into delta-compressed snapshots once networking exists.
 
 M0–M2 are the go/no-go gate. No art production starts before networking works
 across a LAN, a VPN, and two separate networks.
+
+## Versioning
+
+Every successful push to `main` creates an annotated tag: `v0.0.0` first, then
+`v0.0.1`, `v0.0.2`, and so on. Tags are only created after the Release build and
+tests pass, and re-runs of the same commit are skipped.
+
+The project stays on `0.x` during beta. `1.0.0` is deliberately not automated: it
+will only be published after an explicit decision that the game is out of beta.
 
 ## Design notes
 
