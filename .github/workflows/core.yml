@@ -44,6 +44,7 @@ jobs:
           if-no-files-found: ignore
 
   tag:
+    # v0.0.0, v0.0.1, ... after tests pass. Never 1.x without a beta exit decision.
     needs: build-and-test
     if: github.event_name == 'push' && github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
@@ -69,6 +70,8 @@ jobs:
           fi
 
           stable="$(git tag --list 'v[1-9]*' | sed -n '1p')"
+          # Beta policy: automation only publishes 0.x. A 1.x tag means the beta
+          # exit was agreed, so this workflow must be updated deliberately.
           if [ -n "$stable" ]; then
             echo "Found non-beta tag '$stable'; automatic tagging stays on 0.x until the beta exit is agreed." >&2
             exit 1
