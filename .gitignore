@@ -1,0 +1,45 @@
+# ---- .NET ----
+bin/
+obj/
+artifacts/
+TestResults/
+*.user
+*.suo
+*.userosscache
+*.sln.docstates
+.vs/
+.vscode/
+.idea/
+*.nupkg
+*.snupkg
+
+# ---- Unity (project lives under src/LaneFight.Client.Unity) ----
+# Unity generates its own solution/projects; the real solution is at the repo root.
+src/LaneFight.Client.Unity/*.csproj
+src/LaneFight.Client.Unity/*.sln
+src/LaneFight.Client.Unity/*.slnx
+
+src/LaneFight.Client.Unity/[Ll]ibrary/
+src/LaneFight.Client.Unity/[Tt]emp/
+src/LaneFight.Client.Unity/[Oo]bj/
+src/LaneFight.Client.Unity/[Bb]uild/
+src/LaneFight.Client.Unity/[Bb]uilds/
+src/LaneFight.Client.Unity/[Ll]ogs/
+src/LaneFight.Client.Unity/[Uu]ser[Ss]ettings/
+src/LaneFight.Client.Unity/[Mm]emoryCaptures/
+src/LaneFight.Client.Unity/[Rr]ecordings/
+src/LaneFight.Client.Unity/Assets/Plugins/LaneFight/
+src/LaneFight.Client.Unity/Assets/Plugins/Steamworks/*.dll
+src/LaneFight.Client.Unity/Assets/Plugins/Steamworks/*.so
+src/LaneFight.Client.Unity/Assets/Plugins/Steamworks/*.dylib
+
+*.apk
+*.aab
+*.unitypackage
+*.app
+crashlytics-build.properties
+
+# ---- OS junk ----
+.DS_Store
+Thumbs.db
+desktop.ini
