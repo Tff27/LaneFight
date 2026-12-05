@@ -30,12 +30,17 @@ prove it replays exactly, plus a working UDP host and console client.
 - Steam session, lobby creation/join, and metadata handshake on App ID 480
 - Steam Datagram Relay (SDR) transport behind the same `ITransport` boundary
 - Console host and client that play over Steam instead of raw UDP
-- 76 tests, including lobby metadata, ping parsing, and SDR peer routing
+- Matched Windows, Linux, and macOS Steam binaries vendored under
+  `third_party/facepunch`
+- Actionable SDR failure messages, including the single-account limitation
+- 86 tests, including lobby metadata, ping parsing, diagnostics, and SDR peer
+  routing
 - RTT shown by both console tools
 
 The Steam path is implemented in the engine-agnostic libraries. The remaining
 M2 work is the Unity lobby UI and in-client transport wiring, which needs Unity
-installed.
+installed. Linux, macOS, and Steam Deck builds are prepared but have not been run
+on those platforms yet.
 
 ## Technology
 
@@ -66,8 +71,12 @@ tests/
   LaneFight.Net.Tests/     xUnit tests for codecs, transports, sessions
 tools/
   build-core.ps1           Builds shared DLLs for the Unity project
+third_party/
+  facepunch/               Vendored Facepunch.Steamworks 2.5.2 (Windows/Linux/macOS)
 docs/
   adrs/                    Architecture decision records
+  steam-manual-testing.md  Two-account and two-machine checklist
+  unity-integration.md     Unity plugin layout and transport wiring
 ```
 
 Dependencies flow one way: `Core` → `Net` → {`Host`, `Steam`} → {`Server`,
@@ -145,7 +154,11 @@ dotnet run --project src/LaneFight.Server -- --steam-loopback
 ```
 
 Steam refuses a P2P connection between two processes signed in as the same user,
-so use two accounts or two machines for the real host/client flow.
+so use two accounts or two machines for the real host/client flow. When that
+happens, the client now prints the reason and the same-account hint instead of a
+bare `Invalid Connection`. See
+[docs/steam-manual-testing.md](docs/steam-manual-testing.md) for the full
+two-account checklist.
 
 ### Prepare DLLs for Unity
 
@@ -155,7 +168,11 @@ so use two accounts or two machines for the real host/client flow.
 
 While `src/LaneFight.Client.Unity` does not exist, the script writes the DLLs to
 `artifacts/unity-plugins/LaneFight`. Once the Unity project is created, it copies
-them into `Assets/Plugins/LaneFight` instead.
+them into `Assets/Plugins/LaneFight` instead. Shared assemblies land at the root;
+`win-x64`, `linux-x64`, and `osx` each get a `LaneFight.Steam.dll`, the matching
+Facepunch wrapper, and the matching `steam_api` native library. See
+[docs/unity-integration.md](docs/unity-integration.md) for import settings and
+wiring.
 
 ## How the simulation works
 

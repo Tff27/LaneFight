@@ -20,9 +20,9 @@ M2 should add Steam without letting Steam types leak into `Core`, `Net`, or
 ## 2. Decision
 
 1. **Separate project.** Add `src/LaneFight.Steam` (`netstandard2.1`, C# 9),
-   referencing `LaneFight.Net` and `Facepunch.Steamworks` 2.3.3. Keeping the
-   Steam dependency out of `Net` lets non-Steam builds and tests stay free of
-   native Steam libraries.
+   referencing `LaneFight.Net` and the vendored Facepunch.Steamworks 2.5.2
+   binaries. Keeping the Steam dependency out of `Net` lets non-Steam builds and
+   tests stay free of native Steam libraries.
 2. **Manual callback pump.** `SteamSession.Initialize` calls
    `SteamClient.Init(480, false)` and exposes `Pump()`. The session does not start
    a callback thread; `SteamSdrTransport.Poll()` pumps Steam and then the relay
@@ -50,6 +50,19 @@ M2 should add Steam without letting Steam types leak into `Core`, `Net`, or
 7. **App ID and development file.** `steam_appid.txt` contains `480` and is
    copied next to the console executables. A purchased app id replaces it before
    any release build.
+8. **Cross-platform binaries.** The official NuGet package ships only the
+   Windows managed wrapper and `steam_api64.dll`. The matched official 2.5.2
+   release files for Windows, Linux, and macOS are vendored under
+   `third_party/facepunch` (see its `README.md` for provenance and hashes).
+   `Directory.Build.props` selects the Win64 or Posix wrapper from the build
+   host; `tools/build-core.ps1` cross-builds both `LaneFight.Steam.dll` flavors
+   and stages one folder per Unity target platform.
+9. **Actionable diagnostics.** `ConnectP2P` returning handle `0` makes Facepunch
+   throw `ArgumentException("Invalid Connection")`. `RelayClientEndpoint`
+   catches it and exposes `SteamSdrTransport.ConnectionFailure` with the
+   same-account explanation; later disconnects are mapped from
+   `ConnectionInfo.EndReason` by `SteamConnectionDiagnostics`. The console client
+   prints the reason and stops instead of waiting out its timeout.
 
 ## 3. Consequences
 
@@ -59,21 +72,23 @@ M2 should add Steam without letting Steam types leak into `Core`, `Net`, or
   remain engine- and Steam-free.
 - The host/client protocol and authoritative loop are unchanged; only the
   transport and lobby discovery differ from UDP.
-- Lobby metadata rules and SDR peer routing are unit-tested without a Steam
-  client (76 tests total, 35 in `LaneFight.Steam.Tests`).
+- Lobby metadata rules, SDR peer routing, and failure diagnostics are unit-tested
+  without a Steam client (86 tests total, 45 in `LaneFight.Steam.Tests`).
 - RTT is visible in both console tools, satisfying the M2 diagnostic goal.
 
 ### Negative / risks
 
-- The Facepunch NuGet package ships **Windows x64** native libraries only.
-  Linux, macOS, and Steam Deck need the matching `steam_api` binaries before
-  those builds can run; the managed code is portable.
+- The vendored binaries are official release artifacts, but Linux, macOS, and
+  Steam Deck builds have not been executed on real hardware yet. The Windows
+  path is verified; the other platforms are prepared, not proven.
 - A Steam client must be running and logged in; CI only runs the non-Steam unit
   tests.
 - RTT is parsed from `Connection.DetailedStatus()`, because Facepunch exposes no
   typed ping value. Replace this if a typed API becomes available.
 - The Unity lobby UI and in-client transport wiring are still pending; M2 is not
   finished until those exist and a two-account cross-network test passes.
+- Upgrading Facepunch requires re-vendoring the managed wrappers plus their
+  natives; the hashes in `third_party/facepunch/README.md` make that deliberate.
 - Listen-server P2P remains cheat-prone and is still the accepted prototype
   tradeoff from ADR-1.
 
@@ -89,8 +104,11 @@ M2 should add Steam without letting Steam types leak into `Core`, `Net`, or
 
 ## 5. Validation
 
-- `dotnet test LaneFight.sln`: 76 tests pass.
+- `dotnet test LaneFight.sln`: 86 tests pass.
 - `dotnet run --project src/LaneFight.Server -- --steam-loopback --ticks 180`:
   host and client exchange inputs and snapshots over SDR in one process.
+- A same-account cross-process attempt is rejected by Steam and now prints the
+  same-account hint instead of `Invalid Connection`.
 - Remaining manual gate: host and client on two Steam accounts (or two machines)
-  across the internet, with RTT displayed on both sides.
+  across the internet, with RTT displayed on both sides. The checklist lives in
+  [steam-manual-testing.md](../steam-manual-testing.md).

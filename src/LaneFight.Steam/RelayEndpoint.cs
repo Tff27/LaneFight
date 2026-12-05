@@ -20,6 +20,17 @@ namespace LaneFight.Steam
 
         event Action<ulong, byte[]>? MessageReceived;
 
+        /// <summary>
+        /// True when the endpoint can send: a listening host, or a client whose
+        /// relay connection completed.
+        /// </summary>
+        bool IsConnected { get; }
+
+        /// <summary>
+        /// Actionable text for a failed connection, or null while healthy.
+        /// </summary>
+        string? FailureReason { get; }
+
         void Poll();
 
         bool Send(ulong peer, byte[] payload, int offset, int length, DeliveryMode mode);
@@ -46,6 +57,10 @@ namespace LaneFight.Steam
         public event Action<ulong>? PeerDisconnected;
 
         public event Action<ulong, byte[]>? MessageReceived;
+
+        public bool IsConnected => !_disposed;
+
+        public string? FailureReason => null;
 
         public void Poll()
         {
@@ -156,17 +171,32 @@ namespace LaneFight.Steam
         private const int MaxMessagesPerPoll = 256;
 
         private readonly ulong _hostSteamId;
-        private readonly ConnectionManager _connection;
+        private readonly ConnectionManager? _connection;
         private bool _connected;
         private bool _disposed;
+        private string? _failureReason;
 
         public RelayClientEndpoint(ulong hostSteamId, int virtualPort)
         {
             _hostSteamId = hostSteamId;
-            _connection = SteamNetworkingSockets.ConnectRelay<ConnectionManager>(
-                (SteamId)hostSteamId,
-                virtualPort);
-            _connection.Interface = this;
+
+            try
+            {
+                _connection = SteamNetworkingSockets.ConnectRelay<ConnectionManager>(
+                    (SteamId)hostSteamId,
+                    virtualPort);
+                _connection.Interface = this;
+            }
+            catch (ArgumentException)
+            {
+                // ConnectRelay throws ArgumentException("Invalid Connection") when
+                // Steam's ConnectP2P returns handle 0. A same-account attempt is the
+                // usual development cause, so report that instead of the bare text.
+                _connection = null;
+                _failureReason =
+                    "Steam refused the P2P connection to host " + hostSteamId + ". "
+                    + SteamConnectionDiagnostics.SameAccountHint;
+            }
         }
 
         public event Action<ulong>? PeerConnected;
@@ -175,17 +205,21 @@ namespace LaneFight.Steam
 
         public event Action<ulong, byte[]>? MessageReceived;
 
+        public bool IsConnected => !_disposed && _connected;
+
+        public string? FailureReason => _failureReason;
+
         public void Poll()
         {
             ThrowIfDisposed();
-            _connection.Receive(MaxMessagesPerPoll);
+            _connection?.Receive(MaxMessagesPerPoll);
         }
 
         public bool Send(ulong peer, byte[] payload, int offset, int length, DeliveryMode mode)
         {
             ThrowIfDisposed();
 
-            if (!_connected || peer != _hostSteamId)
+            if (_connection == null || !_connected || peer != _hostSteamId)
             {
                 return false;
             }
@@ -196,7 +230,8 @@ namespace LaneFight.Steam
         public bool TryGetPing(ulong peer, out int milliseconds)
         {
             milliseconds = 0;
-            return !_disposed
+            return _connection != null
+                && !_disposed
                 && _connected
                 && peer == _hostSteamId
                 && SteamStatus.TryParsePing(_connection.Connection.DetailedStatus(), out milliseconds);
@@ -209,6 +244,7 @@ namespace LaneFight.Steam
         public void OnConnected(ConnectionInfo info)
         {
             _connected = true;
+            _failureReason = null;
             PeerConnected?.Invoke(_hostSteamId);
         }
 
@@ -216,10 +252,13 @@ namespace LaneFight.Steam
         {
             if (!_connected)
             {
+                // Never reached the host; keep the most useful reason.
+                _failureReason ??= SteamConnectionDiagnostics.Describe(info.EndReason);
                 return;
             }
 
             _connected = false;
+            _failureReason = SteamConnectionDiagnostics.Describe(info.EndReason);
             PeerDisconnected?.Invoke(_hostSteamId);
         }
 
@@ -241,7 +280,7 @@ namespace LaneFight.Steam
             }
 
             _disposed = true;
-            _connection.Close();
+            _connection?.Close();
         }
 
         private static byte[] CopyMessage(IntPtr data, int size)

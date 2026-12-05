@@ -143,6 +143,30 @@ public class SteamSdrTransportTests
         Assert.Throws<ObjectDisposedException>(() => transport.Poll());
     }
 
+    [Fact]
+    public void ConnectionFailureIsExposed()
+    {
+        FakeRelayEndpoint endpoint = new FakeRelayEndpoint
+        {
+            IsConnected = false,
+            FailureReason = "same account",
+        };
+        using SteamSdrTransport transport = new SteamSdrTransport(endpoint, () => { });
+
+        Assert.False(transport.IsConnected);
+        Assert.Equal("same account", transport.ConnectionFailure);
+    }
+
+    [Fact]
+    public void HealthyEndpointHasNoFailure()
+    {
+        FakeRelayEndpoint endpoint = new FakeRelayEndpoint();
+        using SteamSdrTransport transport = new SteamSdrTransport(endpoint, () => { });
+
+        Assert.True(transport.IsConnected);
+        Assert.Null(transport.ConnectionFailure);
+    }
+
     private sealed class FakeRelayEndpoint : IRelayEndpoint
     {
         public event Action<ulong>? PeerConnected;
@@ -160,6 +184,10 @@ public class SteamSdrTransportTests
         public bool PingAvailable { get; set; }
 
         public int PingMilliseconds { get; set; }
+
+        public bool IsConnected { get; set; } = true;
+
+        public string? FailureReason { get; set; }
 
         public void Poll() => PollCount++;
 

@@ -21,4 +21,11 @@
     <ProjectReference Include="..\..\src\LaneFight.Steam\LaneFight.Steam.csproj" />
   </ItemGroup>
 
+  <ItemGroup>
+    <Reference Include="$(SteamManagedAssembly)">
+      <HintPath>$(SteamThirdPartyDir)/$(SteamManagedAssembly).dll</HintPath>
+      <Private>true</Private>
+    </Reference>
+  </ItemGroup>
+
 </Project>
