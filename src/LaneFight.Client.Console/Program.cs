@@ -6,7 +6,9 @@ using LaneFight.Core.Math;
 using LaneFight.Core.Simulation;
 using LaneFight.Core.Snapshots;
 using LaneFight.Host.Network;
+using LaneFight.Net;
 using LaneFight.Net.Transport;
+using LaneFight.Steam;
 
 namespace LaneFight.Client
 {
@@ -14,15 +16,31 @@ namespace LaneFight.Client
     {
         private static int Main(string[] args)
         {
-            if (args.Length < 2 || !string.Equals(args[0], "--connect", StringComparison.OrdinalIgnoreCase))
+            if (args.Length == 0)
             {
                 PrintUsage();
                 return 1;
             }
 
-            if (!TryParseEndpoint(args[1], out string host, out int port))
+            if (string.Equals(args[0], "--connect", StringComparison.OrdinalIgnoreCase))
             {
-                Console.Error.WriteLine("Invalid endpoint '" + args[1] + "'. Expected host:port.");
+                return RunUdp(args);
+            }
+
+            if (string.Equals(args[0], "--steam-join", StringComparison.OrdinalIgnoreCase))
+            {
+                return RunSteam(args);
+            }
+
+            PrintUsage();
+            return 1;
+        }
+
+        private static int RunUdp(string[] args)
+        {
+            if (args.Length < 2 || !TryParseEndpoint(args[1], out string host, out int port))
+            {
+                Console.Error.WriteLine("Invalid endpoint. Expected host:port.");
                 return 1;
             }
 
@@ -32,8 +50,59 @@ namespace LaneFight.Client
             transport.Connect(host, port);
 
             using NetworkMatchClient client = new NetworkMatchClient(transport);
+            return RunClientLoop(client, transport, host + ":" + port, seconds);
+        }
+
+        private static int RunSteam(string[] args)
+        {
+            if (args.Length < 2
+                || !ulong.TryParse(args[1], NumberStyles.None, CultureInfo.InvariantCulture, out ulong lobbyId)
+                || lobbyId == 0)
+            {
+                Console.Error.WriteLine("Invalid Steam lobby id.");
+                return 1;
+            }
+
+            double seconds = ParseSeconds(args, 20.0);
+
+            try
+            {
+                using SteamSession session = SteamSession.Initialize();
+                Console.WriteLine("Steam user " + session.LocalName + " (" + session.LocalSteamId + ").");
+
+                using SteamLobby lobby = session.JoinLobby(lobbyId);
+                if (lobby.ProtocolVersion != Protocol.Version)
+                {
+                    Console.Error.WriteLine(
+                        "Lobby protocol " + lobby.ProtocolVersion
+                        + " does not match client protocol " + Protocol.Version + ".");
+                    return 1;
+                }
+
+                if (!lobby.TryGetHostId(out ulong hostId))
+                {
+                    hostId = lobby.OwnerId;
+                }
+
+                using SteamSdrTransport transport = SteamSdrTransport.CreateClient(session, hostId);
+                using NetworkMatchClient client = new NetworkMatchClient(transport);
+                return RunClientLoop(client, transport, "Steam lobby " + lobbyId + " (host " + hostId + ")", seconds);
+            }
+            catch (Exception ex)
+            {
+                Console.Error.WriteLine("Steam client failed: " + ex.Message);
+                return 1;
+            }
+        }
+
+        private static int RunClientLoop(
+            NetworkMatchClient client,
+            ITransport transport,
+            string target,
+            double seconds)
+        {
             Console.WriteLine(
-                "Connecting to " + host + ":" + port
+                "Connecting to " + target
                 + " for " + seconds.ToString("0.#", CultureInfo.InvariantCulture) + "s...");
 
             Stopwatch clock = Stopwatch.StartNew();
@@ -69,7 +138,9 @@ namespace LaneFight.Client
                 if (client.Tick != lastReportedTick && client.Tick % Match.TickRate == 0 && client.LatestSnapshot != null)
                 {
                     lastReportedTick = client.Tick;
-                    Console.WriteLine("tick " + client.Tick + " " + DescribeHero(client.LatestSnapshot, client.PlayerId));
+                    Console.WriteLine(
+                        "tick " + client.Tick + " " + DescribeHero(client.LatestSnapshot, client.PlayerId)
+                        + DescribePing(client, transport));
                 }
 
                 Thread.Sleep(5);
@@ -82,10 +153,23 @@ namespace LaneFight.Client
             }
 
             Console.WriteLine(
-                "LaneFight client OK — player " + client.PlayerId
+                "LaneFight client OK - player " + client.PlayerId
                 + ", tick " + client.LatestSnapshot.Tick
-                + ", snapshots " + client.SnapshotsReceived);
+                + ", snapshots " + client.SnapshotsReceived
+                + DescribePing(client, transport));
             return 0;
+        }
+
+        private static string DescribePing(NetworkMatchClient client, ITransport transport)
+        {
+            if (client.TryGetServerPeer(out PeerId peer)
+                && transport is IPeerMetrics metrics
+                && metrics.TryGetRoundTripMilliseconds(peer, out int milliseconds))
+            {
+                return " rtt " + milliseconds + "ms";
+            }
+
+            return string.Empty;
         }
 
         private static string DescribeHero(MatchSnapshot snapshot, int playerId)
@@ -140,7 +224,9 @@ namespace LaneFight.Client
 
         private static void PrintUsage()
         {
-            Console.Error.WriteLine("Usage: LaneFight.Client.Console --connect <host:port> [--seconds N]");
+            Console.Error.WriteLine("Usage:");
+            Console.Error.WriteLine("  LaneFight.Client.Console --connect <host:port> [--seconds N]");
+            Console.Error.WriteLine("  LaneFight.Client.Console --steam-join <lobbyId> [--seconds N]");
         }
     }
 }

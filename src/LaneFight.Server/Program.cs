@@ -6,6 +6,7 @@ using LaneFight.Core.Simulation;
 using LaneFight.Host;
 using LaneFight.Host.Network;
 using LaneFight.Net.Transport;
+using LaneFight.Steam;
 
 namespace LaneFight.Server
 {
@@ -26,6 +27,10 @@ namespace LaneFight.Server
             {
                 case "--host":
                     return RunHost(args);
+                case "--steam-host":
+                    return RunSteamHost(args);
+                case "--steam-loopback":
+                    return RunSteamLoopback(args);
                 case "--loopback":
                     return RunLoopback(args);
                 default:
@@ -43,7 +48,7 @@ namespace LaneFight.Server
             }
 
             Console.WriteLine(
-                "LaneFight M0 host OK — tick " + host.Match.Tick
+                "LaneFight M0 host OK - tick " + host.Match.Tick
                 + ", heroes " + host.Match.Heroes.Count
                 + ", hash 0x" + host.Match.ComputeStateHash().ToString("X16"));
         }
@@ -65,16 +70,52 @@ namespace LaneFight.Server
             }
 
             using NetworkMatchHost host = new NetworkMatchHost(transport, new MatchConfig(), seed);
+            Console.WriteLine(
+                "LaneFight host listening on UDP " + port
+                + " (seed 0x" + seed.ToString("X8") + ", " + host.Match.Heroes.Count + " heroes). Ctrl+C to stop.");
+
+            return RunHostLoop(host);
+        }
+
+        private static int RunSteamHost(string[] args)
+        {
+            int maxMembers = ParseIntOption(args, "--max-players", SteamApp.DefaultMaxMembers);
+            string lobbyName = FindOption(args, "--lobby-name") ?? "LaneFight";
+            uint seed = ParseUIntOption(args, "--seed", DefaultSeed);
+
+            try
+            {
+                using SteamSession session = SteamSession.Initialize();
+                Console.WriteLine("Steam user " + session.LocalName + " (" + session.LocalSteamId + ").");
+
+                using SteamLobby lobby = session.CreateLobby(maxMembers, lobbyName);
+                Console.WriteLine(
+                    "Steam lobby " + lobby.Id + " created. Client command:"
+                    + " --steam-join " + lobby.Id);
+
+                using SteamSdrTransport transport = SteamSdrTransport.CreateHost(session);
+                using NetworkMatchHost host = new NetworkMatchHost(transport, new MatchConfig(), seed);
+                Console.WriteLine(
+                    "LaneFight Steam host ready (seed 0x" + seed.ToString("X8")
+                    + ", " + host.Match.Heroes.Count + " heroes). Ctrl+C to stop.");
+
+                return RunHostLoop(host);
+            }
+            catch (Exception ex)
+            {
+                Console.Error.WriteLine("Steam host failed: " + ex.Message);
+                return 1;
+            }
+        }
+
+        private static int RunHostLoop(NetworkMatchHost host)
+        {
             using ManualResetEventSlim stop = new ManualResetEventSlim(false);
             Console.CancelKeyPress += (sender, eventArgs) =>
             {
                 eventArgs.Cancel = true;
                 stop.Set();
             };
-
-            Console.WriteLine(
-                "LaneFight host listening on UDP " + port
-                + " (seed 0x" + seed.ToString("X8") + ", " + host.Match.Heroes.Count + " heroes). Ctrl+C to stop.");
 
             Stopwatch clock = Stopwatch.StartNew();
             long nextTickMilliseconds = 0;
@@ -90,6 +131,7 @@ namespace LaneFight.Server
                     Console.WriteLine(
                         "tick " + host.Match.Tick
                         + ", players " + host.ConnectedPlayers
+                        + ", " + DescribePing(host)
                         + ", hash 0x" + host.Match.ComputeStateHash().ToString("X16"));
                 }
 
@@ -105,6 +147,21 @@ namespace LaneFight.Server
             return 0;
         }
 
+        private static string DescribePing(NetworkMatchHost host)
+        {
+            int highest = -1;
+            for (int i = 0; i < host.Peers.Count; i++)
+            {
+                if (host.TryGetRoundTripMilliseconds(host.Peers[i], out int milliseconds)
+                    && milliseconds > highest)
+                {
+                    highest = milliseconds;
+                }
+            }
+
+            return highest >= 0 ? "rtt " + highest + "ms" : "rtt -";
+        }
+
         private static int RunLoopback(string[] args)
         {
             int ticks = ParseIntOption(args, "--ticks", 300);
@@ -114,6 +171,42 @@ namespace LaneFight.Server
             using NetworkMatchClient client = new NetworkMatchClient(clientTransport);
             clientTransport.Connect();
 
+            return RunLoopbackMatch(host, client, ticks, "LaneFight loopback");
+        }
+
+        private static int RunSteamLoopback(string[] args)
+        {
+            int ticks = ParseIntOption(args, "--ticks", 300);
+
+            try
+            {
+                using SteamSession session = SteamSession.Initialize();
+                Console.WriteLine("Steam user " + session.LocalName + " (" + session.LocalSteamId + ").");
+
+                // Both endpoints share one SteamID, so this only works in-process.
+                // Cross-process testing needs two Steam accounts or two machines.
+                using SteamSdrTransport hostTransport = SteamSdrTransport.CreateHost(session);
+                using SteamSdrTransport clientTransport = SteamSdrTransport.CreateClient(
+                    session,
+                    session.LocalSteamId);
+
+                using NetworkMatchHost host = new NetworkMatchHost(hostTransport, new MatchConfig(), DefaultSeed);
+                using NetworkMatchClient client = new NetworkMatchClient(clientTransport);
+                return RunLoopbackMatch(host, client, ticks, "LaneFight Steam loopback");
+            }
+            catch (Exception ex)
+            {
+                Console.Error.WriteLine("Steam loopback failed: " + ex.Message);
+                return 1;
+            }
+        }
+
+        private static int RunLoopbackMatch(
+            NetworkMatchHost host,
+            NetworkMatchClient client,
+            int ticks,
+            string label)
+        {
             for (int i = 0; i < ticks; i++)
             {
                 client.Poll();
@@ -131,12 +224,12 @@ namespace LaneFight.Server
 
             if (!client.IsAssigned || client.LatestSnapshot == null)
             {
-                Console.Error.WriteLine("Loopback client never received a snapshot.");
+                Console.Error.WriteLine(label + " client never received a snapshot.");
                 return 1;
             }
 
             Console.WriteLine(
-                "LaneFight loopback OK — player " + client.PlayerId
+                label + " OK - player " + client.PlayerId
                 + ", tick " + client.LatestSnapshot.Tick
                 + ", snapshots " + client.SnapshotsReceived
                 + ", host hash 0x" + host.Match.ComputeStateHash().ToString("X16"));
@@ -173,6 +266,10 @@ namespace LaneFight.Server
             Console.Error.WriteLine("Usage:");
             Console.Error.WriteLine("  LaneFight.Server                    Run the headless smoke test.");
             Console.Error.WriteLine("  LaneFight.Server --host [--port N]  Host a UDP match.");
+            Console.Error.WriteLine("  LaneFight.Server --steam-host [--max-players N] [--lobby-name NAME]");
+            Console.Error.WriteLine("                                      Host a Steam lobby and SDR match.");
+            Console.Error.WriteLine("  LaneFight.Server --steam-loopback [--ticks N]");
+            Console.Error.WriteLine("                                      Run a Steam host and client in-process.");
             Console.Error.WriteLine("  LaneFight.Server --loopback [--ticks N]  Run host and client in-process.");
         }
     }

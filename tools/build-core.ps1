@@ -18,7 +18,7 @@ else {
 
 New-Item -ItemType Directory -Force -Path $pluginDir | Out-Null
 
-$projects = @("LaneFight.Core", "LaneFight.Net", "LaneFight.Host")
+$projects = @("LaneFight.Core", "LaneFight.Net", "LaneFight.Host", "LaneFight.Steam")
 foreach ($project in $projects) {
     $projectPath = Join-Path $root "src\$project\$project.csproj"
     dotnet build $projectPath -c $Configuration --nologo
@@ -42,6 +42,22 @@ if (Test-Path $liteNetLib) {
 }
 else {
     Write-Warning "LiteNetLib.dll was not found in $netOutputDir; import it into Unity separately."
+}
+
+$steamOutputDir = Join-Path $root "src\LaneFight.Steam\bin\$Configuration\netstandard2.1"
+foreach ($file in @("Facepunch.Steamworks.Win64.dll", "steam_api64.dll")) {
+    $path = Join-Path $steamOutputDir $file
+    if (Test-Path $path) {
+        Copy-Item $path $pluginDir -Force
+    }
+    else {
+        Write-Warning "$file was not found in $steamOutputDir; Steam support needs it beside the Unity player."
+    }
+}
+
+$appIdFile = Join-Path $root "steam_appid.txt"
+if (Test-Path $appIdFile) {
+    Copy-Item $appIdFile $pluginDir -Force
 }
 
 Write-Host "Shared DLLs written to $pluginDir"
