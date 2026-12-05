@@ -50,6 +50,23 @@ namespace LaneFight.Host.Network
 
         public int ConnectedPlayers => _playerByPeer.Count;
 
+        /// <summary>
+        /// Peers that have completed the handshake and own a player slot, in
+        /// assignment order. Used by diagnostics such as the console RTT display.
+        /// </summary>
+        public IReadOnlyList<PeerId> Peers => _peerOrder;
+
+        public bool TryGetRoundTripMilliseconds(PeerId peer, out int milliseconds)
+        {
+            if (_transport is IPeerMetrics metrics)
+            {
+                return metrics.TryGetRoundTripMilliseconds(peer, out milliseconds);
+            }
+
+            milliseconds = 0;
+            return false;
+        }
+
         public uint Seed { get; }
 
         /// <summary>

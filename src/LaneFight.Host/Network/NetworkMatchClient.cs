@@ -50,6 +50,12 @@ namespace LaneFight.Host.Network
 
         public bool IsAssigned => PlayerId != MessageCodec.UnassignedPlayerId;
 
+        public bool TryGetServerPeer(out PeerId peer)
+        {
+            peer = _serverPeer;
+            return _hasServerPeer;
+        }
+
         public void Poll()
         {
             ThrowIfDisposed();

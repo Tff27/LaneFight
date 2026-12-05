@@ -14,7 +14,7 @@ prove it replays exactly, plus a working UDP host and console client.
 
 ## Status
 
-**M1 — networking: complete**
+**M1 - networking: complete**
 
 - 30 Hz fixed-tick match loop
 - Movement, arena bounds, basic attacks, cooldowns, kills and deaths
@@ -25,7 +25,17 @@ prove it replays exactly, plus a working UDP host and console client.
 - 41 tests covering determinism, replays, snapshots, combat, message codecs,
   transports, and live sessions
 
-The next milestone is M2: a Steam lobby and SDR handshake using App ID 480.
+**M2 - Steam lobby and SDR: in progress**
+
+- Steam session, lobby creation/join, and metadata handshake on App ID 480
+- Steam Datagram Relay (SDR) transport behind the same `ITransport` boundary
+- Console host and client that play over Steam instead of raw UDP
+- 76 tests, including lobby metadata, ping parsing, and SDR peer routing
+- RTT shown by both console tools
+
+The Steam path is implemented in the engine-agnostic libraries. The remaining
+M2 work is the Unity lobby UI and in-client transport wiring, which needs Unity
+installed.
 
 ## Technology
 
@@ -34,7 +44,7 @@ The next milestone is M2: a Steam lobby and SDR handshake using App ID 480.
 | Simulation | C# on .NET Standard 2.1 |
 | Server and tests | .NET 11 |
 | Client (planned) | Unity 6 + URP |
-| Multiplayer (development) | LiteNetLib over UDP |
+| Multiplayer (development) | LiteNetLib over UDP and Steam P2P + SDR |
 | Multiplayer (release, planned) | Steam P2P + SDR via Facepunch.Steamworks |
 | Distribution (planned) | Steam |
 
@@ -48,6 +58,7 @@ src/
   LaneFight.Core/          Pure simulation: math, RNG, match loop, snapshots
   LaneFight.Net/           Message codec, protocol constants, transports
   LaneFight.Host/          Authoritative match loop, network host and client
+  LaneFight.Steam/         Steam session, lobby, and SDR transport
   LaneFight.Server/        Console entry point: host and loopback demo
   LaneFight.Client.Console/  Console client that plays over UDP
 tests/
@@ -59,9 +70,9 @@ docs/
   adrs/                    Architecture decision records
 ```
 
-Dependencies flow one way: `Core` → `Net` → `Host` → `{Server, Client.Console,
-Unity client}`. The client never talks to `Core` directly; it exchanges snapshots
-and inputs with the host, exactly as a remote player would.
+Dependencies flow one way: `Core` → `Net` → {`Host`, `Steam`} → {`Server`,
+`Client.Console`, Unity client}. The client never talks to `Core` directly; it
+exchanges snapshots and inputs with the host, exactly as a remote player would.
 
 ## Getting started
 
@@ -69,7 +80,8 @@ and inputs with the host, exactly as a remote player would.
 
 - .NET SDK **11.0.100** (pinned by `global.json`)
 - PowerShell 7+ for the shared-DLL helper script
-- Unity 6 LTS later; it is not needed for M0 or M1
+- Steam running and logged in for the Steam transport (App ID 480)
+- Unity 6 LTS later; it is not needed for the M0-M2 console work
 
 ### Build and test
 
@@ -107,6 +119,34 @@ dotnet run --project src/LaneFight.Server -- --loopback
 This runs a host and client in one process over the in-memory transport, which is
 useful on machines without network access and as a quick smoke check.
 
+### Host and join over Steam
+
+Start Steam and log in, then host a lobby:
+
+```powershell
+dotnet run --project src/LaneFight.Server -- --steam-host --lobby-name "Test match"
+```
+
+The host prints a numeric lobby id. Join it from another account or machine:
+
+```powershell
+dotnet run --project src/LaneFight.Client.Console -- --steam-join <lobbyId> --seconds 20
+```
+
+Both sides print the round-trip time reported by Steam. Development uses App ID
+**480 (Spacewar)**, so `steam_appid.txt` contains `480` and Steam must already be
+running.
+
+To exercise the Steam lobby and SDR transport with a single account, run the
+in-process Steam loopback:
+
+```powershell
+dotnet run --project src/LaneFight.Server -- --steam-loopback
+```
+
+Steam refuses a P2P connection between two processes signed in as the same user,
+so use two accounts or two machines for the real host/client flow.
+
 ### Prepare DLLs for Unity
 
 ```powershell
@@ -140,13 +180,20 @@ Player ids are assigned by the host, never chosen by the client. Inputs carrying
 the wrong player id, unknown message types, truncated packets, and corrupt
 snapshots are dropped instead of being applied or throwing.
 
+For Steam play, `SteamSession` initializes App ID 480, the host creates a lobby
+and publishes the protocol version plus its SteamID as lobby metadata, and
+`SteamSdrTransport` carries the same messages over Valve's relay network. SDR
+hides peer IPs and removes port forwarding; the host still assigns player ids and
+validates every input. The console host and client print the Steam-reported RTT
+once per second.
+
 ## Roadmap
 
 | # | Milestone | State |
 | --- | --- | --- |
 | M0 | Deterministic simulation, snapshots, replay tests | Done |
 | M1 | Loopback and LiteNetLib transports, console client and host | Done |
-| M2 | Steam lobby and SDR handshake with App ID 480 | Next |
+| M2 | Steam lobby and SDR handshake with App ID 480 | In progress (console path done; Unity pending) |
 | M3 | Snapshot interpolation and local prediction | Planned |
 | M4 | Ten-bot soak test with RTT and bandwidth metrics | Planned |
 | M5 | Unity presentation over the same simulation | Planned |
@@ -168,7 +215,8 @@ will only be published after an explicit decision that the game is out of beta.
 Architecture decisions live in [docs/adrs](docs/adrs). Start with
 [ADR-1: Base Structure and Technology Stack](docs/adrs/adr-1-base-structure.md),
 which covers the engine choice, repository layout, netcode model, costs, and
-milestones.
+milestones. [ADR-2: Steam Lobby and SDR Transport](docs/adrs/adr-2-steam-transport.md)
+records the M2 integration choices.
 
 `AGENTS.md` contains working notes for AI-assisted development; it is not part
 of the player-facing documentation.
