@@ -92,11 +92,17 @@ No formatter, linter, or typecheck step is configured — build + test is the ve
   `Snapshot` (4). Little-endian, fixed size for control messages, snapshot payload is the
   raw snapshot codec. Unknown types and malformed/truncated packets return `false` from
   `MessageCodec.TryRead*`; never throw on remote data.
-- `NetworkMatchHost` assigns player ids in Hello order (player id == hero id), sends
-  `Welcome` reliably, and broadcasts one snapshot per tick unreliably. It drops input from
-  unassigned peers, input whose `PlayerId` does not match the peer slot, and unknown
-  message types. It keeps only the newest input per player per tick and drains at most
-  256 packets per tick.
+- `NetworkMatchHost` assigns player ids to the lowest free hero slot (player id == hero
+  index), sends `Welcome` reliably, and broadcasts one snapshot per tick unreliably. It
+  drops input from unassigned peers, input whose `PlayerId` does not match the peer slot,
+  and unknown message types. It keeps only the newest input per player per tick and drains
+  at most 256 packets per tick. A disconnected peer frees its slot for reuse; slots are
+  never handed out twice at once.
+- Pass `localPlayerId` to `NetworkMatchHost` to run a listen server: the host reserves that
+  hero slot and drives it with `SubmitLocalInput`, while peers fill the rest and
+  `ConnectedPlayers` counts the local player. The default constructor is the dedicated
+  server (no local hero), and `SubmitLocalInput` throws there. Local input gets the same
+  clamping/sanitising as remote input because `Match.Step` is the only validator.
 - `NetworkMatchClient` sends `Hello` on connect, stores the newest snapshot, and sends
   input for `Tick + 1`. No prediction or interpolation yet (M3).
 - LiteNetLib is 2.1.5 with `EventBasedNetListener`; call `reader.Recycle()` after copying
@@ -129,6 +135,8 @@ No formatter, linter, or typecheck step is configured — build + test is the ve
   5-second deadline; keep network tests bounded and polling-based, not `Sleep`-timed.
 - Session tests must create `NetworkMatchHost` and `NetworkMatchClient` before calling
   `LoopbackTransport.Connect()`, otherwise the host misses the `PeerConnected` event.
+  `HostLocalPlayerTests` covers listen-server slot reservation, local input, and slot
+  reuse after a disconnect.
 - `LaneFight.Steam.Tests` never initializes Steam; a fake `IRelayEndpoint` covers peer
   mapping, message routing, send slicing, ping delegation, connection state/failure,
   and disposal. `SteamConnectionDiagnosticsTests` covers the reason-to-text mapping.

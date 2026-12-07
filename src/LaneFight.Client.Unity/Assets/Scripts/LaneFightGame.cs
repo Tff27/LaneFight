@@ -47,7 +47,22 @@ namespace LaneFight.UnityClient
 
         public MatchSnapshot LatestSnapshot { get; private set; }
 
-        public int LocalPlayerId => _client != null ? _client.PlayerId : -1;
+        /// <summary>
+        /// The hero this process plays. A hosting client owns a reserved slot and
+        /// drives it with local input; a joined client receives its id in Welcome.
+        /// </summary>
+        public int LocalPlayerId
+        {
+            get
+            {
+                if (_host != null)
+                {
+                    return _host.LocalPlayerId;
+                }
+
+                return _client != null ? _client.PlayerId : -1;
+            }
+        }
 
         public int Tick => LatestSnapshot != null ? LatestSnapshot.Tick : -1;
 
@@ -141,10 +156,12 @@ namespace LaneFight.UnityClient
                 LobbyId = _lobby.Id;
 
                 _transport = SteamSdrTransport.CreateHost(_steam);
-                _host = new NetworkMatchHost(_transport, _config, CreateSeed());
+                // Listen server: the host plays hero 0 and remote peers fill the rest.
+                _host = new NetworkMatchHost(_transport, _config, CreateSeed(), 0);
 
                 Mode = LaneFightMode.Hosting;
-                Status = "Hosting lobby " + LobbyId + " as " + _steam.LocalName;
+                Status = "Hosting lobby " + LobbyId + " as " + _steam.LocalName
+                    + " (player " + _host.LocalPlayerId + ")";
                 return true;
             }
             catch (Exception ex)
@@ -259,6 +276,9 @@ namespace LaneFight.UnityClient
             {
                 try
                 {
+                    // Sample once per simulated tick, not per rendered frame, so the
+                    // host hero consumes the same fixed step as remote peers.
+                    _host.SubmitLocalInput(ReadMove(), ReadButtons());
                     _host.Tick();
                 }
                 catch (Exception ex)

@@ -100,7 +100,9 @@ namespace LaneFight.UnityClient
             }
 
             GUILayout.Label("Connected players: " + game.ConnectedPlayers + " / " + game.Config.ExpectedHeroCount);
+            GUILayout.Label("You are player " + game.LocalPlayerId);
             GUILayout.Label("Tick: " + game.Tick);
+            GUILayout.Label("WASD move, Space attack, Q/E abilities");
 
             if (GUILayout.Button("Leave lobby"))
             {

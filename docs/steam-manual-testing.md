@@ -87,7 +87,8 @@ The Unity client is an alternative host or client once the plugin staging is don
 (see [unity-integration.md](unity-integration.md)):
 
 - **Host in Unity**: open `src/LaneFight.Client.Unity`, press Play and choose
-  **Host a lobby**. The lobby id is shown in the HUD and can be copied.
+  **Host a lobby**. The lobby id is shown in the HUD and can be copied. You play
+  hero 0 (drawn 25% larger) and move with WASD, so a solo host is playable.
 - **Join from Unity**: enter the lobby id and choose **Join lobby**. The arena
   view draws one capsule per hero from the newest snapshot.
 - The player build (`LaneFight → Build Windows 64`) copies `steam_appid.txt`
@@ -101,8 +102,10 @@ dotnet run --project src/LaneFight.Server -- --steam-host
 dotnet run --project src/LaneFight.Client.Console -- --steam-join <lobbyId> --seconds 60
 ```
 
-Expected in the Unity host HUD: connected players increments, tick advances at
-30 Hz, and the guest capsule moves as the console client circles.
+Expected in the Unity host HUD: connected players includes you (2 once the guest
+joins), the tick advances at 30 Hz, your own capsule moves when you press WASD,
+and the guest capsule moves as the console client circles. The console host is a
+dedicated server, so with `--steam-host` its own hero correctly stays idle.
 
 ## 3. Diagnostics reference
 

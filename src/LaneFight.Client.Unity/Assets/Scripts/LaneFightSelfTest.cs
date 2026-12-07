@@ -41,7 +41,9 @@ namespace LaneFight.UnityClient
 
             LoopbackTransport.CreatePair(out LoopbackTransport hostSide, out LoopbackTransport clientSide);
 
-            using NetworkMatchHost host = new NetworkMatchHost(hostSide, config, 12345u);
+            // Listen server: the host plays hero 0 so the self-test covers both the
+            // local-input path and the remote peer path.
+            using NetworkMatchHost host = new NetworkMatchHost(hostSide, config, 12345u, 0);
             using NetworkMatchClient client = new NetworkMatchClient(clientSide);
 
             // Both endpoints must exist before the connect event fires.
@@ -58,12 +60,26 @@ namespace LaneFight.UnityClient
                 throw new InvalidOperationException("The host never assigned a player slot.");
             }
 
+            if (client.PlayerId == host.LocalPlayerId)
+            {
+                throw new InvalidOperationException(
+                    "The host's local slot " + host.LocalPlayerId + " was handed to a remote peer.");
+            }
+
+            float hostStartX = host.Match.Heroes[host.LocalPlayerId].Position.X;
+            host.SubmitLocalInput(new Vec2(1f, 0f), InputButtons.BasicAttack);
             client.SendInput(new Vec2(1f, 0f), InputButtons.BasicAttack);
 
             for (int i = 0; i < 10; i++)
             {
+                host.SubmitLocalInput(new Vec2(1f, 0f), InputButtons.None);
                 host.Tick();
                 client.Poll();
+            }
+
+            if (host.Match.Heroes[host.LocalPlayerId].Position.X <= hostStartX)
+            {
+                throw new InvalidOperationException("The host's local hero ignored its input.");
             }
 
             if (client.LatestSnapshot == null)
@@ -72,7 +88,8 @@ namespace LaneFight.UnityClient
             }
 
             Debug.Log(
-                "LaneFight self-test OK: player " + client.PlayerId
+                "LaneFight self-test OK: host player " + host.LocalPlayerId
+                + ", remote player " + client.PlayerId
                 + ", tick " + client.LatestSnapshot.Tick
                 + ", snapshots " + client.SnapshotsReceived
                 + ", heroes " + client.LatestSnapshot.Heroes.Length + ".");

@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using LaneFight.Core.Math;
 using LaneFight.Core.Simulation;
 using LaneFight.Core.Snapshots;
 using LaneFight.Net;
@@ -13,6 +14,11 @@ namespace LaneFight.Host.Network
     /// the host advances the simulation at a fixed tick and broadcasts a snapshot
     /// to every assigned player. The host never trusts client tick numbers,
     /// player ids, or movement values.
+    /// <para>
+    /// A host can also be a listen server: it reserves one hero slot for itself and
+    /// feeds it through <see cref="SubmitLocalInput(Vec2, InputButtons)"/>. Dedicated
+    /// servers leave <see cref="LocalPlayerId"/> unassigned and only simulate peers.
+    /// </para>
     /// </summary>
     public sealed class NetworkMatchHost : IDisposable
     {
@@ -26,13 +32,26 @@ namespace LaneFight.Host.Network
         private readonly Queue<Welcome> _pendingWelcomes = new Queue<Welcome>();
         private readonly PlayerInput[] _inputs;
         private readonly bool[] _hasInput;
+        private readonly bool[] _slotInUse;
         private readonly byte[] _welcomeBuffer = new byte[MessageCodec.WelcomeSize];
         private readonly byte[] _snapshotBuffer;
         private readonly int _maxPlayers;
-        private int _nextPlayerId;
         private bool _disposed;
 
+        /// <summary>
+        /// Dedicated-server host: every hero slot is offered to connecting peers.
+        /// </summary>
         public NetworkMatchHost(ITransport transport, MatchConfig config, uint seed)
+            : this(transport, config, seed, MessageCodec.UnassignedPlayerId)
+        {
+        }
+
+        /// <summary>
+        /// Listen-server host. <paramref name="localPlayerId"/> is the hero slot the
+        /// host plays itself; connecting peers take the remaining slots. Pass
+        /// <see cref="MessageCodec.UnassignedPlayerId"/> for a dedicated server.
+        /// </summary>
+        public NetworkMatchHost(ITransport transport, MatchConfig config, uint seed, int localPlayerId)
         {
             _transport = transport ?? throw new ArgumentNullException(nameof(transport));
             _match = new MatchHost(config, seed);
@@ -40,7 +59,24 @@ namespace LaneFight.Host.Network
             _maxPlayers = _match.Match.Heroes.Count;
             _inputs = new PlayerInput[_maxPlayers];
             _hasInput = new bool[_maxPlayers];
+            _slotInUse = new bool[_maxPlayers];
             _snapshotBuffer = new byte[MessageCodec.MaxSnapshotSize(_maxPlayers)];
+
+            if (localPlayerId != MessageCodec.UnassignedPlayerId
+                && (localPlayerId < 0 || localPlayerId >= _maxPlayers))
+            {
+                throw new ArgumentOutOfRangeException(
+                    nameof(localPlayerId),
+                    localPlayerId,
+                    "The local player id must be a hero slot in [0, "
+                    + (_maxPlayers - 1) + "] or " + MessageCodec.UnassignedPlayerId + ".");
+            }
+
+            LocalPlayerId = localPlayerId;
+            if (HasLocalPlayer)
+            {
+                _slotInUse[LocalPlayerId] = true;
+            }
 
             _transport.PeerConnected += OnPeerConnected;
             _transport.PeerDisconnected += OnPeerDisconnected;
@@ -48,7 +84,16 @@ namespace LaneFight.Host.Network
 
         public Match Match => _match.Match;
 
-        public int ConnectedPlayers => _playerByPeer.Count;
+        /// <summary>
+        /// Hero slot the host plays, or <see cref="MessageCodec.UnassignedPlayerId"/>
+        /// when this host is a dedicated server.
+        /// </summary>
+        public int LocalPlayerId { get; }
+
+        public bool HasLocalPlayer => LocalPlayerId >= 0;
+
+        /// <summary>Players in the match, including a listen host's local player.</summary>
+        public int ConnectedPlayers => _playerByPeer.Count + (HasLocalPlayer ? 1 : 0);
 
         /// <summary>
         /// Peers that have completed the handshake and own a player slot, in
@@ -68,6 +113,25 @@ namespace LaneFight.Host.Network
         }
 
         public uint Seed { get; }
+
+        /// <summary>
+        /// Sets the host's own intent for the next <see cref="Tick"/> call. Only valid
+        /// on a listen server; a dedicated host has no local hero to drive. The
+        /// simulation still clamps the move, exactly as it does for remote input.
+        /// </summary>
+        public void SubmitLocalInput(Vec2 move, InputButtons buttons)
+        {
+            ThrowIfDisposed();
+
+            if (!HasLocalPlayer)
+            {
+                throw new InvalidOperationException(
+                    "This host has no local player. Construct it with a local player id to play on it.");
+            }
+
+            _inputs[LocalPlayerId] = new PlayerInput(LocalPlayerId, move, buttons);
+            _hasInput[LocalPlayerId] = true;
+        }
 
         /// <summary>
         /// Polls the transport, applies queued input, advances one fixed tick and
@@ -106,8 +170,9 @@ namespace LaneFight.Host.Network
         {
             _pendingPeers.Remove(peer);
 
-            if (_playerByPeer.Remove(peer))
+            if (_playerByPeer.Remove(peer, out int playerId))
             {
+                _slotInUse[playerId] = false;
                 _peerOrder.Remove(peer);
             }
         }
@@ -153,10 +218,9 @@ namespace LaneFight.Host.Network
                 return;
             }
 
-            int playerId = MessageCodec.UnassignedPlayerId;
-            if (_nextPlayerId < _maxPlayers)
+            int playerId = AllocatePlayerId();
+            if (playerId != MessageCodec.UnassignedPlayerId)
             {
-                playerId = _nextPlayerId++;
                 _playerByPeer.Add(peer, playerId);
                 _peerOrder.Add(peer);
             }
@@ -167,6 +231,26 @@ namespace LaneFight.Host.Network
                 Seed,
                 _maxPlayers,
                 Match.Tick)));
+        }
+
+        /// <summary>
+        /// Lowest free hero slot, skipping the listen host's own slot. A slot freed by
+        /// a disconnect is reused by the next peer, so hero ids stay dense.
+        /// </summary>
+        private int AllocatePlayerId()
+        {
+            for (int id = 0; id < _maxPlayers; id++)
+            {
+                if (_slotInUse[id])
+                {
+                    continue;
+                }
+
+                _slotInUse[id] = true;
+                return id;
+            }
+
+            return MessageCodec.UnassignedPlayerId;
         }
 
         private void AcceptInput(PeerId peer, byte[] payload, int length)
