@@ -62,7 +62,9 @@ hand editing. Press Play to get the debug lobby.
 `LaneFightGame` owns the Steam session, lobby, transport and host/client loop:
 
 - **Host a lobby** creates a Steam lobby with the protocol/host metadata and a
-  `SteamSdrTransport` host, then ticks `NetworkMatchHost` at 30 Hz.
+  `SteamSdrTransport` host, then ticks `NetworkMatchHost` at 30 Hz. The host is a
+  **listen server**: it reserves hero 0 for itself and feeds it through
+  `SubmitLocalInput`, so the hosting player plays instead of watching.
 - **Join lobby** takes a lobby id, rejects a protocol mismatch, resolves the host
   SteamID from metadata (falling back to the lobby owner), and polls
   `NetworkMatchClient` until the host sends `Welcome`.
@@ -70,10 +72,11 @@ hand editing. Press Play to get the debug lobby.
   same-account hint from `SteamConnectionDiagnostics` appears in the HUD.
 
 Controls while playing: **WASD/arrows** move, **Space** basic attack, **Q**/**E**
-abilities. The IMGUI lobby is a milestone scaffold, not final UI.
+abilities. The same keys drive the host's own hero. The IMGUI lobby is a milestone
+scaffold, not final UI.
 
-Known gap: the host only simulates remote players. Its own hero stays idle until
-the local-input path for listen servers lands in M3.
+The host's capsule is drawn 25% larger so you can tell your hero apart from remote
+players. Peers get the lowest free slot, so a joined client is usually player 1.
 
 ## 4. Headless checks
 
@@ -105,10 +108,11 @@ individual steps are:
   -logFile .\artifacts\unity-selftest.log
 ```
 
-The self-test builds a loopback host/client inside Unity, waits for `Welcome`,
-sends one input and expects snapshots. Success prints
-`LaneFight self-test OK` and exits with code 0. This is the check that proves the
-shared DLLs load and the netcode loop runs inside the engine.
+The self-test builds a listen-server host and one loopback client inside Unity,
+waits for `Welcome`, moves both the host hero and the remote hero, and expects
+snapshots to reach the client. Success prints `LaneFight self-test OK` and exits
+with code 0. This is the check that proves the shared DLLs load, the local-input
+path works, and the netcode loop runs inside the engine.
 
 The Windows Mono build includes only the `win-x64` Steam trio; Linux and macOS
 builds pick their own folder. IL2CPP is not installed yet.
@@ -136,8 +140,8 @@ builds pick their own folder. IL2CPP is not installed yet.
 
 ## 7. Remaining work
 
-- Attach real input and a local host player (M3 listen-server input path).
-- Interpolation/prediction from `MatchSnapshot` instead of direct positioning.
+- Snapshot interpolation and client prediction from `MatchSnapshot` instead of
+  direct positioning (rest of M3).
 - Replace the IMGUI lobby with the real UI and add lobby discovery.
 - Author the arena, heroes, camera rig and VFX.
 - Install Linux/macOS build modules and run the two-account test in

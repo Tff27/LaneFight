@@ -153,9 +153,12 @@ dependencies beyond the BCL.
 **M1 implementation:** `MessageCodec` carries `Hello`, `Welcome`, `Input`, and
 `Snapshot` messages. `NetworkMatchHost` assigns player ids, validates input, advances
 the match, and broadcasts a snapshot each tick; `NetworkMatchClient` stores the newest
-snapshot and sends input for the next tick. The snapshot payload still uses the raw
-snapshot codec, because delta compression and prediction are M3 work. Hand-rolled wire
-messages keep the shared libraries AOT-safe until a serializer generator is adopted.
+snapshot and sends input for the next tick. Since M3 the host can also reserve a hero
+slot for itself (`NetworkMatchHost(..., localPlayerId)` plus `SubmitLocalInput`), which
+is how the Unity listen server lets the hosting player play. The snapshot payload still
+uses the raw snapshot codec, because delta compression and prediction are M3 work.
+Hand-rolled wire messages keep the shared libraries AOT-safe until a serializer
+generator is adopted.
 
 ### 6.2 Listen server vs dedicated server
 

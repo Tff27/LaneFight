@@ -12,6 +12,10 @@ namespace LaneFight.UnityClient
     {
         private static readonly Color TeamAColor = new Color(0.25f, 0.55f, 1f);
         private static readonly Color TeamBColor = new Color(1f, 0.35f, 0.3f);
+        private static readonly Vector3 HeroScale = new Vector3(0.9f, 1f, 0.9f);
+
+        /// <summary>Marker scale for the hero this process controls.</summary>
+        private const float LocalHeroMarker = 1.25f;
 
         private readonly Dictionary<int, Transform> _heroes = new Dictionary<int, Transform>();
 
@@ -41,6 +45,7 @@ namespace LaneFight.UnityClient
                 HeroSnapshot hero = snapshot.Heroes[i];
                 Transform visual = GetOrCreate(hero);
                 visual.position = new Vector3(hero.Position.X, 1f, hero.Position.Y);
+                visual.localScale = hero.Id == game.LocalPlayerId ? HeroScale * LocalHeroMarker : HeroScale;
                 visual.gameObject.SetActive(hero.Health > 0f);
             }
         }
@@ -95,7 +100,7 @@ namespace LaneFight.UnityClient
             GameObject go = GameObject.CreatePrimitive(PrimitiveType.Capsule);
             go.name = "Hero " + hero.Id;
             go.transform.SetParent(_arenaRoot, false);
-            go.transform.localScale = new Vector3(0.9f, 1f, 0.9f);
+            go.transform.localScale = HeroScale;
 
             Collider collider = go.GetComponent<Collider>();
             if (collider != null)

@@ -8,9 +8,10 @@ LaneFight is a pet project about building a real-time, team-based game with a
 deterministic simulation at its core, an authoritative host, and a Unity client
 that renders what the simulation says is true.
 
-The Unity client does not exist yet. What exists is the foundation that is
-painful to retrofit later: a fast, engine-free match simulation with tests that
-prove it replays exactly, plus a working UDP host and console client.
+The foundation is in place and replay-tested: an engine-free 30 Hz simulation, an
+authoritative host, UDP and Steam transports, and a Unity 6 client that hosts or
+joins a match over Steam. Heroes are still primitives and the lobby is a debug
+HUD, but a real match runs end to end.
 
 ## Status
 
@@ -22,10 +23,8 @@ prove it replays exactly, plus a working UDP host and console client.
 - Versioned binary snapshots
 - Loopback and LiteNetLib UDP transports behind one `ITransport` boundary
 - Console host and client exchanging inputs and snapshots over UDP
-- 41 tests covering determinism, replays, snapshots, combat, message codecs,
-  transports, and live sessions
 
-**M2 - Steam lobby and SDR: in progress**
+**M2 - Steam lobby and SDR: complete**
 
 - Steam session, lobby creation/join, and metadata handshake on App ID 480
 - Steam Datagram Relay (SDR) transport behind the same `ITransport` boundary
@@ -33,14 +32,25 @@ prove it replays exactly, plus a working UDP host and console client.
 - Matched Windows, Linux, and macOS Steam binaries vendored under
   `third_party/facepunch`
 - Actionable SDR failure messages, including the single-account limitation
-- 86 tests, including lobby metadata, ping parsing, diagnostics, and SDR peer
-  routing
 - RTT shown by both console tools
 
-The Steam path is implemented in the engine-agnostic libraries. The remaining
-M2 work is the Unity lobby UI and in-client transport wiring, which needs Unity
-installed. Linux, macOS, and Steam Deck builds are prepared but have not been run
-on those platforms yet.
+**M3 - Unity client and prediction: in progress**
+
+- Unity 6 (6000.6.12f1) URP project with a Steam lobby, host/join flow, and a
+  primitive arena that renders snapshots
+- Listen-server host: the hosting player owns hero 0 and drives it with local
+  input instead of watching an idle hero
+- Headless verification: a Windows player build plus an in-player loopback
+  self-test (`tools/unity-player-check.ps1`)
+- Next: snapshot interpolation and client prediction, then authored content
+
+95 tests cover determinism, replays, snapshots, combat, message codecs,
+transports, live sessions, listen-server slots, lobby metadata, ping parsing,
+diagnostics, and SDR peer routing.
+
+Linux, macOS, and Steam Deck builds are prepared but have not been run on those
+platforms yet, and the real Steam handshake still needs two accounts or two
+machines.
 
 ## Technology
 
@@ -48,7 +58,7 @@ on those platforms yet.
 | --- | --- |
 | Simulation | C# on .NET Standard 2.1 |
 | Server and tests | .NET 11 |
-| Client (planned) | Unity 6 + URP |
+| Client | Unity 6 (6000.6.12f1) + URP |
 | Multiplayer (development) | LiteNetLib over UDP and Steam P2P + SDR |
 | Multiplayer (release, planned) | Steam P2P + SDR via Facepunch.Steamworks |
 | Distribution (planned) | Steam |
@@ -65,12 +75,15 @@ src/
   LaneFight.Host/          Authoritative match loop, network host and client
   LaneFight.Steam/         Steam session, lobby, and SDR transport
   LaneFight.Server/        Console entry point: host and loopback demo
-  LaneFight.Client.Console/  Console client that plays over UDP
+  LaneFight.Client.Console/  Console client that plays over UDP or Steam
+  LaneFight.Client.Unity/  Unity 6 URP client: lobby, input, arena view
 tests/
   LaneFight.Core.Tests/    xUnit tests for the simulation
   LaneFight.Net.Tests/     xUnit tests for codecs, transports, sessions
+  LaneFight.Steam.Tests/   xUnit tests for lobby, relay routing, diagnostics
 tools/
   build-core.ps1           Builds shared DLLs for the Unity project
+  unity-player-check.ps1   Builds a Windows player and runs the in-player test
 third_party/
   facepunch/               Vendored Facepunch.Steamworks 2.5.2 (Windows/Linux/macOS)
 docs/
@@ -88,9 +101,10 @@ exchanges snapshots and inputs with the host, exactly as a remote player would.
 ### Prerequisites
 
 - .NET SDK **11.0.100** (pinned by `global.json`)
-- PowerShell 7+ for the shared-DLL helper script
+- PowerShell 7+ for the shared-DLL and Unity check scripts
 - Steam running and logged in for the Steam transport (App ID 480)
-- Unity 6 LTS later; it is not needed for the M0-M2 console work
+- Unity 6 (6000.6.12f1) with a Personal license for the client; the pinned
+  editor is recorded in `src/LaneFight.Client.Unity/ProjectSettings/ProjectVersion.txt`
 
 ### Build and test
 
@@ -160,19 +174,24 @@ bare `Invalid Connection`. See
 [docs/steam-manual-testing.md](docs/steam-manual-testing.md) for the full
 two-account checklist.
 
-### Prepare DLLs for Unity
+### Play in Unity
 
 ```powershell
-.\tools\build-core.ps1
+.\tools\build-core.ps1      # stage the shared DLLs into the Unity project
+.\tools\unity-player-check.ps1   # optional: build a player and self-test it
 ```
 
-While `src/LaneFight.Client.Unity` does not exist, the script writes the DLLs to
-`artifacts/unity-plugins/LaneFight`. Once the Unity project is created, it copies
-them into `Assets/Plugins/LaneFight` instead. Shared assemblies land at the root;
-`win-x64`, `linux-x64`, and `osx` each get a `LaneFight.Steam.dll`, the matching
-Facepunch wrapper, and the matching `steam_api` native library. See
-[docs/unity-integration.md](docs/unity-integration.md) for import settings and
-wiring.
+Open `src/LaneFight.Client.Unity` with Unity Hub and press Play. **Host a lobby**
+creates a Steam lobby and puts you in control of hero 0; **Join lobby** takes a
+numeric lobby id from the host's HUD. Because Steam rejects P2P connections
+between two processes signed in as the same account, pair a Unity host with the
+console client or a second machine.
+
+Shared assemblies land at `Assets/Plugins/LaneFight`; `win-x64`, `linux-x64`, and
+`osx` each get a `LaneFight.Steam.dll`, the matching Facepunch wrapper, and the
+matching `steam_api` native library. See
+[docs/unity-integration.md](docs/unity-integration.md) for import settings,
+headless commands, and wiring.
 
 ## How the simulation works
 
@@ -193,9 +212,12 @@ The host owns the match. Clients send `Hello` with a protocol version, receive a
 validates each packet, advances one fixed tick, and broadcasts a `Snapshot` to
 every assigned player.
 
-Player ids are assigned by the host, never chosen by the client. Inputs carrying
-the wrong player id, unknown message types, truncated packets, and corrupt
-snapshots are dropped instead of being applied or throwing.
+Player ids are assigned by the host, never chosen by the client, and always map to
+a hero slot. A listen host reserves slot 0 for itself and feeds it local input, so
+the hosting player is a player rather than a spectator; a dedicated server leaves
+every slot to peers. Inputs carrying the wrong player id, unknown message types,
+truncated packets, and corrupt snapshots are dropped instead of being applied or
+throwing.
 
 For Steam play, `SteamSession` initializes App ID 480, the host creates a lobby
 and publishes the protocol version plus its SteamID as lobby metadata, and
@@ -210,12 +232,12 @@ once per second.
 | --- | --- | --- |
 | M0 | Deterministic simulation, snapshots, replay tests | Done |
 | M1 | Loopback and LiteNetLib transports, console client and host | Done |
-| M2 | Steam lobby and SDR handshake with App ID 480 | In progress (console path done; Unity pending) |
-| M3 | Snapshot interpolation and local prediction | Planned |
+| M2 | Steam lobby and SDR handshake with App ID 480 | Done |
+| M3 | Unity client, listen-server input, interpolation and prediction | In progress |
 | M4 | Ten-bot soak test with RTT and bandwidth metrics | Planned |
-| M5 | Unity presentation over the same simulation | Planned |
+| M5 | Authored presentation: arena, heroes, UI, VFX | Planned |
 
-M0–M2 are the go/no-go gate. No art production starts before networking works
+M0-M2 are the go/no-go gate. No art production starts before networking works
 across a LAN, a VPN, and two separate networks.
 
 ## Versioning
