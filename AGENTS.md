@@ -104,7 +104,18 @@ No formatter, linter, or typecheck step is configured — build + test is the ve
   server (no local hero), and `SubmitLocalInput` throws there. Local input gets the same
   clamping/sanitising as remote input because `Match.Step` is the only validator.
 - `NetworkMatchClient` sends `Hello` on connect, stores the newest snapshot, and sends
-  input for `Tick + 1`. No prediction or interpolation yet (M3).
+  input for `Tick + 1` (returning that tick so a predictor can track it).
+- `SnapshotTimeline` buffers client snapshots and samples a render cursor about two
+  ticks behind the newest snapshot, so remote heroes lerp between packets instead of
+  teleporting. Duplicate and out-of-order snapshots are dropped, and the cursor never
+  extrapolates past the newest snapshot.
+- `LocalHeroPredictor` replays inputs the host has not acknowledged yet from the newest
+  snapshot, so the local hero responds before the round trip completes. A missing tick
+  predicts as idle exactly like the host, prediction is capped at `MaxPredictedTicks`,
+  and the next snapshot re-bases the prediction.
+- `Match.Step` integrates movement through `HeroMotion` (`Velocity`/`Advance`), which
+  sanitises NaN/Inf and clamps to the arena. Prediction shares that code, so change
+  movement rules there rather than duplicating them.
 - LiteNetLib is 2.1.5 with `EventBasedNetListener`; call `reader.Recycle()` after copying
   inbound bytes. `LiteNetLibTransport.LocalPort` exposes the bound port (use `0` in tests).
 - `SteamSession.Initialize` calls `SteamClient.Init(480, false)`. Callbacks are pumped by

@@ -78,6 +78,12 @@ scaffold, not final UI.
 The host's capsule is drawn 25% larger so you can tell your hero apart from remote
 players. Peers get the lowest free slot, so a joined client is usually player 1.
 
+Remote heroes are drawn from `SnapshotTimeline`, a client-side buffer that renders
+about two ticks behind the newest snapshot and lerps between packets. The local
+hero is drawn from `LocalHeroPredictor`, which replays inputs the host has not
+acknowledged yet, so movement responds immediately; each new snapshot re-bases
+the prediction. A hosting player is authoritative and renders directly.
+
 ## 4. Headless checks
 
 These run without a human in the editor. They need an activated Unity license.
@@ -110,9 +116,11 @@ individual steps are:
 
 The self-test builds a listen-server host and one loopback client inside Unity,
 waits for `Welcome`, moves both the host hero and the remote hero, and expects
-snapshots to reach the client. Success prints `LaneFight self-test OK` and exits
-with code 0. This is the check that proves the shared DLLs load, the local-input
-path works, and the netcode loop runs inside the engine.
+snapshots to reach the client. It also samples `SnapshotTimeline` and replays an
+input through `LocalHeroPredictor` to prove both load inside the engine. Success
+prints `LaneFight self-test OK` and exits with code 0. This is the check that
+proves the shared DLLs load, the local-input path works, and the netcode loop
+runs inside the engine.
 
 The Windows Mono build includes only the `win-x64` Steam trio; Linux and macOS
 builds pick their own folder. IL2CPP is not installed yet.
@@ -140,8 +148,8 @@ builds pick their own folder. IL2CPP is not installed yet.
 
 ## 7. Remaining work
 
-- Snapshot interpolation and client prediction from `MatchSnapshot` instead of
-  direct positioning (rest of M3).
+- Damage and death feedback: the simulation tracks kills and deaths but the arena
+  shows nothing yet.
 - Replace the IMGUI lobby with the real UI and add lobby discovery.
 - Author the arena, heroes, camera rig and VFX.
 - Install Linux/macOS build modules and run the two-account test in

@@ -79,13 +79,8 @@ namespace LaneFight.Core.Simulation
                 }
 
                 Vec2 rawMove = _hasInput[i] ? _inputs[i].Move : Vec2.Zero;
-                if (!IsFinite(rawMove.X) || !IsFinite(rawMove.Y))
-                {
-                    rawMove = Vec2.Zero;
-                }
-
-                hero.Velocity = rawMove.ClampedToLength(1f) * _config.HeroMoveSpeed;
-                hero.Position = ClampToArena(hero.Position + (hero.Velocity * FixedDeltaTime));
+                hero.Velocity = HeroMotion.Velocity(rawMove, _config);
+                hero.Position = HeroMotion.Advance(hero.Position, hero.Velocity, _config);
             }
 
             for (int i = 0; i < _heroes.Length; i++)
@@ -193,14 +188,5 @@ namespace LaneFight.Core.Simulation
                 attacker.Kills++;
             }
         }
-
-        private Vec2 ClampToArena(Vec2 position)
-        {
-            float x = MathF.Max(-_config.ArenaHalfWidth, MathF.Min(_config.ArenaHalfWidth, position.X));
-            float y = MathF.Max(-_config.ArenaHalfHeight, MathF.Min(_config.ArenaHalfHeight, position.Y));
-            return new Vec2(x, y);
-        }
-
-        private static bool IsFinite(float value) => !float.IsNaN(value) && !float.IsInfinity(value);
     }
 }

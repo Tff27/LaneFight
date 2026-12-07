@@ -79,13 +79,17 @@ namespace LaneFight.Host.Network
         /// Sends this client's intent for the next tick. Does nothing until the
         /// host has assigned a player slot.
         /// </summary>
-        public void SendInput(Vec2 move, InputButtons buttons)
+        /// <returns>
+        /// The tick the input applies to, or -1 when nothing was sent because the
+        /// client is not connected or not assigned yet.
+        /// </returns>
+        public int SendInput(Vec2 move, InputButtons buttons)
         {
             ThrowIfDisposed();
 
             if (!_hasServerPeer || !IsAssigned)
             {
-                return;
+                return -1;
             }
 
             int tick = Tick + 1;
@@ -98,6 +102,7 @@ namespace LaneFight.Host.Network
                 _inputBuffer,
                 new InputMessage(PlayerId, tick, move, buttons));
             _transport.Send(_serverPeer, _inputBuffer, 0, length, DeliveryMode.Unreliable);
+            return tick;
         }
 
         public void Dispose()

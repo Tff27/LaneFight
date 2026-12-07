@@ -1,12 +1,12 @@
 using System.Collections.Generic;
-using LaneFight.Core.Snapshots;
 using UnityEngine;
 
 namespace LaneFight.UnityClient
 {
     /// <summary>
-    /// Renders the newest authoritative snapshot with primitives. M3 replaces
-    /// this with interpolated movement, hero models and team-coloured VFX.
+    /// Renders the match with primitives. Remote heroes come from interpolated
+    /// snapshots, the local hero from prediction, so movement stays smooth even
+    /// when snapshots arrive at a fixed 30 Hz.
     /// </summary>
     public sealed class LaneFightArenaView : MonoBehaviour
     {
@@ -32,21 +32,27 @@ namespace LaneFight.UnityClient
         private void Update()
         {
             LaneFightGame game = LaneFightGame.Instance;
-            MatchSnapshot snapshot = game != null ? game.LatestSnapshot : null;
+            int count = game != null ? game.RenderHeroCount : 0;
 
-            if (snapshot == null)
+            if (count == 0)
             {
                 SetAllVisible(false);
                 return;
             }
 
-            for (int i = 0; i < snapshot.Heroes.Length; i++)
+            SetAllVisible(false);
+
+            for (int i = 0; i < count; i++)
             {
-                HeroSnapshot hero = snapshot.Heroes[i];
-                Transform visual = GetOrCreate(hero);
+                if (!game.TryGetRenderHero(i, out HeroView hero))
+                {
+                    continue;
+                }
+
+                Transform visual = GetOrCreate(hero.Id, hero.Team);
                 visual.position = new Vector3(hero.Position.X, 1f, hero.Position.Y);
                 visual.localScale = hero.Id == game.LocalPlayerId ? HeroScale * LocalHeroMarker : HeroScale;
-                visual.gameObject.SetActive(hero.Health > 0f);
+                visual.gameObject.SetActive(hero.IsAlive);
             }
         }
 
@@ -90,15 +96,15 @@ namespace LaneFight.UnityClient
             _teamBMaterial = CreateMaterial(TeamBColor);
         }
 
-        private Transform GetOrCreate(HeroSnapshot hero)
+        private Transform GetOrCreate(int id, int team)
         {
-            if (_heroes.TryGetValue(hero.Id, out Transform existing))
+            if (_heroes.TryGetValue(id, out Transform existing))
             {
                 return existing;
             }
 
             GameObject go = GameObject.CreatePrimitive(PrimitiveType.Capsule);
-            go.name = "Hero " + hero.Id;
+            go.name = "Hero " + id;
             go.transform.SetParent(_arenaRoot, false);
             go.transform.localScale = HeroScale;
 
@@ -111,10 +117,10 @@ namespace LaneFight.UnityClient
             Renderer renderer = go.GetComponent<Renderer>();
             if (renderer != null)
             {
-                renderer.sharedMaterial = hero.Team == 0 ? _teamAMaterial : _teamBMaterial;
+                renderer.sharedMaterial = team == 0 ? _teamAMaterial : _teamBMaterial;
             }
 
-            _heroes.Add(hero.Id, go.transform);
+            _heroes.Add(id, go.transform);
             return go.transform;
         }
 
