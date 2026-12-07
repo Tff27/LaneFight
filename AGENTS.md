@@ -20,6 +20,9 @@ netcode — it is the accepted design and records the Unity/Godot/MonoGame trade
 - Single-account Steam smoke: `dotnet run --project src/LaneFight.Server -- --steam-loopback`
 - Console client: `dotnet run --project src/LaneFight.Client.Console -- --connect 127.0.0.1:7777`
 - Copy shared DLLs for Unity: `.\tools\build-core.ps1`
+- Unity build + player self-test: `.\tools\unity-player-check.ps1`
+- Unity player build (headless): `& "C:\Program Files\Unity\Hub\Editor\6000.6.12f1\Editor\Unity.exe" -batchmode -nographics -quit -projectPath src\LaneFight.Client.Unity -executeMethod LaneFight.UnityClient.EditorTools.LaneFightBuild.BuildWindows64FromCommandLine -logFile artifacts\unity-build.log`
+- Unity in-player smoke test: `.\artifacts\unity-build\LaneFight.exe -batchmode -nographics -lanefight-selftest -logFile artifacts\unity-selftest.log`
 
 Warnings are errors (`TreatWarningsAsErrors`); a successful build must have 0 warnings.
 No formatter, linter, or typecheck step is configured — build + test is the verification.
@@ -35,13 +38,22 @@ No formatter, linter, or typecheck step is configured — build + test is the ve
   Windows/Linux/macOS `steam_api` natives (see its `README.md`).
 - `src/LaneFight.Server` — console entrypoint (`net11.0`): smoke, UDP host, loopback demo.
 - `src/LaneFight.Client.Console` — scripted console client (`net11.0`).
+- `src/LaneFight.Client.Unity` — Unity 6.6 (6000.6.12f1) URP project: `Assets/Scripts`
+  holds the lobby/transport loop and primitive arena view, `Assets/Editor` holds the
+  plugin import settings and Windows build entry points. Unity-generated `Library/`,
+  `.csproj`/`.sln`, and the staged `Assets/Plugins/LaneFight` binaries are ignored.
 - `tests/LaneFight.Core.Tests` — xUnit (`net11.0`); `TestWorld` builds configs and scripted inputs.
 - `tests/LaneFight.Net.Tests` — xUnit (`net11.0`): message codecs, loopback/UDP transports,
   in-process host/client sessions.
 - Dependency direction is `Core <- Net <- {Host, Steam} <- {Server, Client.Console,
   Unity client}`. `Steam` depends on `Net`, not `Host`.
-- `src/LaneFight.Client.Unity` does not exist yet and Unity Hub is not installed; do not
-  attempt Unity builds. `build-core.ps1` falls back to `artifacts/unity-plugins/LaneFight`.
+- The Unity project is pinned to editor `6000.6.12f1` (Unity 6.6 tech stream) in
+  `ProjectSettings/ProjectVersion.txt`. Keep it in sync with the installed Hub editor; do
+  not open it with a different major. `build-core.ps1` falls back to
+  `artifacts/unity-plugins/LaneFight` only when the project folder is missing.
+- The Unity editor scripts apply Steam plugin platform settings on every domain reload.
+  If you replace the staged DLLs, rerun `tools/build-core.ps1`; do not hand-edit the
+  generated `.meta` platform data.
 
 ## Hard constraints
 
@@ -123,6 +135,9 @@ No formatter, linter, or typecheck step is configured — build + test is the ve
 - `--steam-loopback` is the single-account proof and runs in one process. Steam rejects a
   P2P connection between two processes signed in as the same user (`ConnectP2P` returns 0),
   so the cross-process host/client test is manual and needs two accounts or two machines.
+- Unity checks are manual and require an activated editor license: stage plugins, build the
+  Windows player, then run it with `-lanefight-selftest`. The self-test drives a loopback
+  host/client inside Unity without Steam and prints `LaneFight self-test OK`.
 
 ## Repo and ops
 

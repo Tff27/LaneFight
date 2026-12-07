@@ -1,9 +1,14 @@
 # Unity client integration
 
-The Unity project (`src/LaneFight.Client.Unity`) does not exist yet; Unity Hub is
-not installed. This page records the intended integration so the client can be
-wired quickly once Unity is available. Nothing here requires a Unity build to
-validate the engine-agnostic libraries.
+The Unity project lives at `src/LaneFight.Client.Unity` and is pinned to the
+installed editor in `ProjectSettings/ProjectVersion.txt`. The current install is
+**Unity 6.6 (6000.6.12f1)**, a tech-stream build rather than an LTS. It is fine
+for integration work; pin an LTS (`6000.3.x` or newer LTS) before content
+production so the whole team shares a support window.
+
+The project uses the Universal 3D (URP) template. Lobby and match state are plain
+.NET objects from `LaneFight.Steam` and `LaneFight.Host`; the scene only renders
+the newest snapshot with primitives.
 
 ## 1. Build and stage the plugins
 
@@ -11,15 +16,16 @@ validate the engine-agnostic libraries.
 .\tools\build-core.ps1
 ```
 
-Output while the Unity project is missing:
+The script builds the shared libraries, stages them into
+`Assets/Plugins/LaneFight`, and also copies `steam_appid.txt` to the project root
+(the Unity editor's working directory). The generated layout is:
 
 ```text
-artifacts/unity-plugins/LaneFight/
+Assets/Plugins/LaneFight/
   LaneFight.Core.dll
   LaneFight.Net.dll
   LaneFight.Host.dll
   LiteNetLib.dll
-  steam_appid.txt
   win-x64/
     LaneFight.Steam.dll
     Facepunch.Steamworks.Win64.dll
@@ -34,122 +40,105 @@ artifacts/unity-plugins/LaneFight/
     libsteam_api.dylib
 ```
 
-`LaneFight.Steam.dll` is built twice because Facepunch ships a separate managed
-wrapper per native library name. The Win64 wrapper P/Invokes `steam_api64`; the
-Posix wrapper P/Invokes `libsteam_api`. A single assembly cannot cover both.
+The binaries are ignored by git (only `.meta` files are committed) so the folder
+can always be regenerated. `LaneFight.Steam.dll` is built twice because
+Facepunch ships a separate managed wrapper per native library name.
 
-Copy the output to `Assets/Plugins/LaneFight` once the project exists (the script
-does this automatically).
+## 2. Open the project
 
-## 2. Unity import settings
+Open `src/LaneFight.Client.Unity` with Unity Hub/Editor. On first open Unity
+imports the URP packages and compiles the client. The editor script
+`Assets/Editor/LaneFightPluginSettings.cs` applies the per-platform plugin
+settings on every domain reload, because the three `LaneFight.Steam.dll` copies
+share an assembly name and only the folder matching the host platform may be
+active. Use **LaneFight → Reapply Plugin Import Settings** to force it.
 
-Managed assemblies:
+The client spawns itself from any scene through
+`LaneFightBootstrap` (`RuntimeInitializeOnLoadMethod`), so `SampleScene` needs no
+hand editing. Press Play to get the debug lobby.
 
-- `LaneFight.Core.dll`, `LaneFight.Net.dll`, `LaneFight.Host.dll`,
-  `LiteNetLib.dll`: all platforms.
-- `LaneFight.Steam.dll` and the Facepunch wrapper: include only the matching
-  platform. Unity's plugin inspector stores this per file. Keep the `win-x64`,
-  `linux-x64`, and `osx` folders separate so each platform's trio is selected
-  together. The three `LaneFight.Steam.dll` files share an assembly name; only one
-  may be active per target.
+## 3. Lobby and match flow
 
-Native libraries:
+`LaneFightGame` owns the Steam session, lobby, transport and host/client loop:
 
-- `steam_api64.dll`: platform Windows, CPU x86_64.
-- `libsteam_api.so`: platform Linux, CPU x86_64.
-- `libsteam_api.dylib`: platform macOS. The official release dylib is the one
-  Facepunch ships; confirm its architecture slices cover the Macs you target
-  (Intel and/or Apple silicon) before release.
+- **Host a lobby** creates a Steam lobby with the protocol/host metadata and a
+  `SteamSdrTransport` host, then ticks `NetworkMatchHost` at 30 Hz.
+- **Join lobby** takes a lobby id, rejects a protocol mismatch, resolves the host
+  SteamID from metadata (falling back to the lobby owner), and polls
+  `NetworkMatchClient` until the host sends `Welcome`.
+- The status line shows `SteamSdrTransport.ConnectionFailure` verbatim, so the
+  same-account hint from `SteamConnectionDiagnostics` appears in the HUD.
 
-`steam_appid.txt` must sit next to the player executable in development. Do not
-ship it in a release build; the installed app id comes from Steam.
+Controls while playing: **WASD/arrows** move, **Space** basic attack, **Q**/**E**
+abilities. The IMGUI lobby is a milestone scaffold, not final UI.
 
-## 3. Transport wiring
+Known gap: the host only simulates remote players. Its own hero stays idle until
+the local-input path for listen servers lands in M3.
 
-Both the host and client are plain .NET objects. Pump them from a single thread;
-the Steam callbacks are not thread-safe and the simulation is deterministic.
+## 4. Headless checks
 
-### Host
+These run without a human in the editor. They need an activated Unity license.
 
-```csharp
-using LaneFight.Core.Simulation;
-using LaneFight.Host.Network;
-using LaneFight.Steam;
-
-SteamSession session = SteamSession.Initialize();
-SteamLobby lobby = session.CreateLobby(maxMembers: 10, name: "LaneFight");
-SteamSdrTransport transport = SteamSdrTransport.CreateHost(session);
-NetworkMatchHost host = new NetworkMatchHost(transport, new MatchConfig(), seed);
-
-// Every Unity Update (or a fixed 30 Hz accumulator):
-host.Tick();
+```powershell
+# Stage plugins, build the Windows player and run the self-test
+.\tools\unity-player-check.ps1
 ```
 
-Show `lobby.Id` in the lobby UI so clients can join. `lobby.ProtocolVersion`
-lets the UI reject mismatched builds before connecting.
+The script finds the newest Hub editor, so pass `-UnityPath` to pin one. The
+individual steps are:
 
-### Client
+```powershell
+# Apply plugin import settings headlessly
+& "C:\Program Files\Unity\Hub\Editor\6000.6.12f1\Editor\Unity.exe" -batchmode -nographics -quit `
+  -projectPath "C:\Repos\LaneFight\src\LaneFight.Client.Unity" `
+  -executeMethod LaneFight.UnityClient.EditorTools.LaneFightPluginSettings.ApplyFromCommandLine `
+  -logFile "C:\Repos\LaneFight\artifacts\unity-plugins.log"
 
-```csharp
-SteamSession session = SteamSession.Initialize();
-SteamLobby lobby = session.JoinLobby(lobbyId);
-if (lobby.ProtocolVersion != LaneFight.Net.Protocol.Version)
-{
-    // Show "different game version" and stop.
-}
+# Build a Windows development player
+& "C:\Program Files\Unity\Hub\Editor\6000.6.12f1\Editor\Unity.exe" -batchmode -nographics -quit `
+  -projectPath "C:\Repos\LaneFight\src\LaneFight.Client.Unity" `
+  -executeMethod LaneFight.UnityClient.EditorTools.LaneFightBuild.BuildWindows64FromCommandLine `
+  -logFile "C:\Repos\LaneFight\artifacts\unity-build.log"
 
-if (!lobby.TryGetHostId(out ulong hostId))
-{
-    hostId = lobby.OwnerId;
-}
-
-SteamSdrTransport transport = SteamSdrTransport.CreateClient(session, hostId);
-NetworkMatchClient client = new NetworkMatchClient(transport);
-
-// Every Update:
-client.Poll();
-if (client.IsAssigned)
-{
-    client.SendInput(move, buttons);
-}
+# Run the in-player smoke test (no Steam required)
+.\artifacts\unity-build\LaneFight.exe -batchmode -nographics -lanefight-selftest `
+  -logFile .\artifacts\unity-selftest.log
 ```
 
-`client.IsAssigned` becomes true after the host's `Welcome`. Until then the UI
-should show "connecting". If `transport.ConnectionFailure` is non-null, show that
-text instead of a spinner; it already explains the same-account case.
+The self-test builds a loopback host/client inside Unity, waits for `Welcome`,
+sends one input and expects snapshots. Success prints
+`LaneFight self-test OK` and exits with code 0. This is the check that proves the
+shared DLLs load and the netcode loop runs inside the engine.
 
-### Snapshot presentation
+The Windows Mono build includes only the `win-x64` Steam trio; Linux and macOS
+builds pick their own folder. IL2CPP is not installed yet.
 
-`client.LatestSnapshot` is the newest authoritative state. `client.SnapshotReceived`
-fires whenever a new snapshot arrives. M3 adds interpolation and local prediction;
-until then, render the latest snapshot directly.
+## 5. Threading and lifetime rules
 
-## 4. Threading and lifetime rules
+- Pump Steam from the Unity main thread only (`host.Tick()`/`client.Poll()` call
+  `SteamClient.RunCallbacks`). Do not create a background Steam thread.
+- Dispose the match before the transport, and the transport before the session;
+  `LaneFightGame.Leave`/`OnDestroy` already follow that order.
+- Call `SteamSession.Initialize()` once per process. The bootstrap does it in
+  `Awake` and reports failure in the HUD instead of throwing.
+- Keep `MatchConfig` and the seed consistent; the host is authoritative.
 
-- Call `SteamSdrTransport.Poll()` (through `host.Tick()` or `client.Poll()`) from
-  the Unity main thread. Do not create a background Steam thread.
-- Dispose `NetworkMatchHost`/`NetworkMatchClient` before the transport, and the
-  transport before `SteamSession`. The console tools use `using` for this order.
-- Call `SteamSession.Initialize()` once per process. It throws if Steam is already
-  initialized.
-- Keep `MatchConfig` and the seed identical on both sides; the host is
-  authoritative, so a mismatch only affects presentation, not simulation.
+## 6. IL2CPP and packaging notes
 
-## 5. IL2CPP notes
+- Keep the API compatibility level at .NET Standard 2.1; the shared libraries
+  target `netstandard2.1` and C# 9.
+- `steam_appid.txt` must not ship in a release build. Steam supplies the app id
+  to the installed game.
+- Test a Windows IL2CPP build first, then Linux, then macOS. A Mono editor run
+  does not prove IL2CPP marshaling.
+- Do not add `com.unity.steamworks-api` or Steamworks.NET: the vendored
+  Facepunch 2.5.2 binaries are the supported integration.
 
-- The shared libraries target `netstandard2.1` and C# 9; keep the Unity API
-  compatibility level at .NET Standard 2.1.
-- The Facepunch assemblies are IL2CPP-compatible; the vendored 2.5.2 build is the
-  official release.
-- Native library names are resolved by `DllImport`. Confirm the matching
-  `steam_api` file is included in the player build for each target.
-- Test a Windows IL2CPP build first, then Linux, then macOS. A Mono editor run is
-  useful for iteration but does not prove IL2CPP marshaling.
+## 7. Remaining work
 
-## 6. Remaining work
-
-- Create the Unity project and a minimal lobby scene (host / join / status).
-- Add the `.meta` platform settings for the per-platform Steam files.
-- Replace the console input script with Unity input.
-- Run the two-account test in
-  [steam-manual-testing.md](steam-manual-testing.md) from inside the client.
+- Attach real input and a local host player (M3 listen-server input path).
+- Interpolation/prediction from `MatchSnapshot` instead of direct positioning.
+- Replace the IMGUI lobby with the real UI and add lobby discovery.
+- Author the arena, heroes, camera rig and VFX.
+- Install Linux/macOS build modules and run the two-account test in
+  [steam-manual-testing.md](steam-manual-testing.md) from the player build.
