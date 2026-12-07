@@ -155,10 +155,12 @@ dependencies beyond the BCL.
 the match, and broadcasts a snapshot each tick; `NetworkMatchClient` stores the newest
 snapshot and sends input for the next tick. Since M3 the host can also reserve a hero
 slot for itself (`NetworkMatchHost(..., localPlayerId)` plus `SubmitLocalInput`), which
-is how the Unity listen server lets the hosting player play. The snapshot payload still
-uses the raw snapshot codec, because delta compression and prediction are M3 work.
-Hand-rolled wire messages keep the shared libraries AOT-safe until a serializer
-generator is adopted.
+is how the Unity listen server lets the hosting player play. `SnapshotTimeline`
+interpolates remote heroes about two ticks behind the newest snapshot, and
+`LocalHeroPredictor` replays unacknowledged input for the local hero, sharing
+`HeroMotion` with `Match.Step`. The snapshot payload still uses the raw snapshot
+codec; delta compression remains future work. Hand-rolled wire messages keep the
+shared libraries AOT-safe until a serializer generator is adopted.
 
 ### 6.2 Listen server vs dedicated server
 

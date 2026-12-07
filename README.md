@@ -37,16 +37,18 @@ HUD, but a real match runs end to end.
 **M3 - Unity client and prediction: in progress**
 
 - Unity 6 (6000.6.12f1) URP project with a Steam lobby, host/join flow, and a
-  primitive arena that renders snapshots
+  primitive arena
 - Listen-server host: the hosting player owns hero 0 and drives it with local
   input instead of watching an idle hero
+- Remote heroes rendered from an interpolation buffer; the local hero predicted
+  from unacknowledged input and reconciled against each snapshot
 - Headless verification: a Windows player build plus an in-player loopback
   self-test (`tools/unity-player-check.ps1`)
-- Next: snapshot interpolation and client prediction, then authored content
+- Next: damage and death feedback, then authored content
 
-95 tests cover determinism, replays, snapshots, combat, message codecs,
-transports, live sessions, listen-server slots, lobby metadata, ping parsing,
-diagnostics, and SDR peer routing.
+124 tests cover determinism, replays, snapshots, combat, message codecs,
+transports, live sessions, listen-server slots, interpolation, prediction,
+lobby metadata, ping parsing, diagnostics, and SDR peer routing.
 
 Linux, macOS, and Steam Deck builds are prepared but have not been run on those
 platforms yet, and the real Steam handshake still needs two accounts or two
@@ -202,8 +204,9 @@ with the same seed and inputs produces the same state hash — and the test suit
 checks exactly that.
 
 Snapshots are written as a small, versioned little-endian binary format and sent
-to clients inside `Snapshot` messages. Delta compression and interpolation arrive
-with M3.
+to clients inside `Snapshot` messages. Clients smooth them with an interpolation
+buffer and predict their own hero between snapshots; delta compression is still
+future work.
 
 ## How networking works
 

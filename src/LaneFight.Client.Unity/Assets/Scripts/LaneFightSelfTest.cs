@@ -1,6 +1,7 @@
 using System;
 using LaneFight.Core.Math;
 using LaneFight.Core.Simulation;
+using LaneFight.Core.Snapshots;
 using LaneFight.Host.Network;
 using LaneFight.Net.Transport;
 using UnityEngine;
@@ -87,12 +88,39 @@ namespace LaneFight.UnityClient
                 throw new InvalidOperationException("The client never received a snapshot.");
             }
 
+            // Interpolation and prediction live in the shared libraries, so prove
+            // they load and work inside the engine too.
+            MatchSnapshot latest = client.LatestSnapshot;
+
+            SnapshotTimeline timeline = new SnapshotTimeline();
+            timeline.Add(latest);
+            if (!timeline.Sample(latest.Tick))
+            {
+                throw new InvalidOperationException("The snapshot timeline could not sample a snapshot.");
+            }
+
+            LocalHeroPredictor predictor = new LocalHeroPredictor(config, client.PlayerId);
+            predictor.Reconcile(latest);
+
+            int nextTick = latest.Tick + 1;
+            predictor.RecordInput(nextTick, new Vec2(1f, 0f));
+            if (!predictor.TryGetPrediction(out LocalHeroPrediction prediction) || prediction.Tick != nextTick)
+            {
+                throw new InvalidOperationException("The local hero predictor did not advance.");
+            }
+
+            if (prediction.Position.X <= latest.Heroes[client.PlayerId].Position.X)
+            {
+                throw new InvalidOperationException("The predicted hero ignored its input.");
+            }
+
             Debug.Log(
                 "LaneFight self-test OK: host player " + host.LocalPlayerId
                 + ", remote player " + client.PlayerId
-                + ", tick " + client.LatestSnapshot.Tick
+                + ", tick " + latest.Tick
+                + ", predicted tick " + prediction.Tick
                 + ", snapshots " + client.SnapshotsReceived
-                + ", heroes " + client.LatestSnapshot.Heroes.Length + ".");
+                + ", heroes " + latest.Heroes.Length + ".");
         }
     }
 }

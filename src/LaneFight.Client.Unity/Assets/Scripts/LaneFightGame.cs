@@ -21,12 +21,14 @@ namespace LaneFight.UnityClient
         private const int MaxCatchUpTicks = 4;
 
         private readonly MatchConfig _config = new MatchConfig();
+        private readonly SnapshotTimeline _timeline = new SnapshotTimeline();
 
         private SteamSession _steam;
         private SteamLobby _lobby;
         private SteamSdrTransport _transport;
         private NetworkMatchHost _host;
         private NetworkMatchClient _client;
+        private LocalHeroPredictor _predictor;
 
         private double _accumulator;
         private bool _wasConnected;
@@ -100,6 +102,7 @@ namespace LaneFight.UnityClient
             else if (Mode == LaneFightMode.Connecting || Mode == LaneFightMode.Playing)
             {
                 TickClient();
+                AdvanceTimeline();
             }
         }
 
@@ -258,6 +261,8 @@ namespace LaneFight.UnityClient
             LatestSnapshot = null;
             _accumulator = 0d;
             _wasConnected = false;
+            _timeline.Clear();
+            _predictor = null;
         }
 
         private static uint CreateSeed()
@@ -322,6 +327,22 @@ namespace LaneFight.UnityClient
 
             _wasConnected = _client.IsConnected;
 
+            MatchSnapshot snapshot = _client.LatestSnapshot;
+            if (snapshot != null && snapshot.Tick > _timeline.NewestTick)
+            {
+                _timeline.Add(snapshot);
+                _predictor?.Reconcile(snapshot);
+            }
+
+            if (_client.IsAssigned && _predictor == null)
+            {
+                _predictor = new LocalHeroPredictor(_config, _client.PlayerId);
+                if (snapshot != null)
+                {
+                    _predictor.Reconcile(snapshot);
+                }
+            }
+
             _accumulator += Time.unscaledDeltaTime;
 
             int steps = 0;
@@ -329,7 +350,16 @@ namespace LaneFight.UnityClient
             {
                 if (_client.IsAssigned)
                 {
-                    _client.SendInput(ReadMove(), ReadButtons());
+                    Vec2 move = ReadMove();
+                    InputButtons buttons = ReadButtons();
+
+                    // Remember the tick this input is for so the predictor can replay
+                    // it until a snapshot acknowledges it.
+                    int tick = _client.SendInput(move, buttons);
+                    if (_predictor != null && tick >= 0)
+                    {
+                        _predictor.RecordInput(tick, move);
+                    }
                 }
 
                 _accumulator -= FixedStep;
@@ -351,6 +381,83 @@ namespace LaneFight.UnityClient
                 Mode = LaneFightMode.Playing;
                 Status = "Playing as player " + _client.PlayerId;
             }
+        }
+
+        /// <summary>
+        /// Moves the interpolation cursor at render rate and samples the frame the
+        /// arena view reads. Snapshots arrive at 30 Hz while the game renders
+        /// faster, so the cursor sits a couple of ticks behind the newest snapshot
+        /// and lerps between buffers instead of snapping.
+        /// </summary>
+        private void AdvanceTimeline()
+        {
+            if (_timeline.Count == 0)
+            {
+                return;
+            }
+
+            _timeline.Advance(Time.unscaledDeltaTime);
+            _timeline.Sample();
+        }
+
+        /// <summary>Heroes the arena view can draw this frame.</summary>
+        public int RenderHeroCount
+        {
+            get
+            {
+                if (_host != null)
+                {
+                    MatchSnapshot snapshot = LatestSnapshot;
+                    return snapshot != null ? snapshot.Heroes.Length : 0;
+                }
+
+                return _timeline.HeroCount;
+            }
+        }
+
+        /// <summary>
+        /// Fills one hero for the view. Remote heroes are interpolated snapshots;
+        /// the local hero is drawn from prediction so input feels immediate.
+        /// </summary>
+        public bool TryGetRenderHero(int index, out HeroView hero)
+        {
+            hero = default;
+
+            if (index < 0)
+            {
+                return false;
+            }
+
+            if (_host != null)
+            {
+                MatchSnapshot snapshot = LatestSnapshot;
+                if (snapshot == null || index >= snapshot.Heroes.Length)
+                {
+                    return false;
+                }
+
+                HeroSnapshot source = snapshot.Heroes[index];
+                hero = new HeroView(source.Id, source.Team, source.Position, source.Health);
+                return true;
+            }
+
+            if (index >= _timeline.HeroCount)
+            {
+                return false;
+            }
+
+            InterpolatedHero interpolated = _timeline.GetHero(index);
+            Vec2 position = interpolated.Position;
+
+            if (_predictor != null
+                && interpolated.Id == _predictor.PlayerId
+                && _predictor.TryGetPrediction(out LocalHeroPrediction prediction))
+            {
+                position = prediction.Position;
+            }
+
+            hero = new HeroView(interpolated.Id, interpolated.Team, position, interpolated.Health);
+            return true;
         }
 
         private static Vec2 ReadMove()
