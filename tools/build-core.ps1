@@ -7,6 +7,11 @@ $ErrorActionPreference = "Stop"
 
 $root = Split-Path -Parent $PSScriptRoot
 $unityProject = Join-Path $root "src\LaneFight.Client.Unity"
+$steamThirdParty = Join-Path $root "third_party\facepunch"
+
+if (-not (Test-Path $steamThirdParty)) {
+    throw "Missing $steamThirdParty. See third_party/facepunch/README.md."
+}
 
 if (Test-Path $unityProject) {
     $pluginDir = Join-Path $unityProject "Assets\Plugins\LaneFight"
@@ -18,8 +23,27 @@ else {
 
 New-Item -ItemType Directory -Force -Path $pluginDir | Out-Null
 
-$projects = @("LaneFight.Core", "LaneFight.Net", "LaneFight.Host", "LaneFight.Steam")
-foreach ($project in $projects) {
+# Remove files from the old flat Steam layout so a stale Win64 plugin cannot be
+# imported alongside the per-platform folders.
+$staleSteamFiles = @(
+    "Facepunch.Steamworks.Win64.dll",
+    "Facepunch.Steamworks.Posix.dll",
+    "LaneFight.Steam.dll",
+    "LaneFight.Steam.pdb",
+    "steam_api64.dll",
+    "libsteam_api.so",
+    "libsteam_api.dylib"
+)
+foreach ($stale in $staleSteamFiles) {
+    $path = Join-Path $pluginDir $stale
+    if (Test-Path $path) {
+        Remove-Item $path -Force
+    }
+}
+
+# Engine-agnostic assemblies are identical on every platform.
+$sharedProjects = @("LaneFight.Core", "LaneFight.Net", "LaneFight.Host")
+foreach ($project in $sharedProjects) {
     $projectPath = Join-Path $root "src\$project\$project.csproj"
     dotnet build $projectPath -c $Configuration --nologo
     if ($LASTEXITCODE -ne 0) {
@@ -44,14 +68,42 @@ else {
     Write-Warning "LiteNetLib.dll was not found in $netOutputDir; import it into Unity separately."
 }
 
+$steamProject = Join-Path $root "src\LaneFight.Steam\LaneFight.Steam.csproj"
 $steamOutputDir = Join-Path $root "src\LaneFight.Steam\bin\$Configuration\netstandard2.1"
-foreach ($file in @("Facepunch.Steamworks.Win64.dll", "steam_api64.dll")) {
-    $path = Join-Path $steamOutputDir $file
-    if (Test-Path $path) {
-        Copy-Item $path $pluginDir -Force
+
+# LaneFight.Steam references the platform-specific Facepunch assembly, so it is
+# built twice. Each platform folder gets a LaneFight.Steam.dll whose assembly
+# reference matches the managed wrapper and native library beside it.
+$platforms = @(
+    @{ Name = "win-x64";   Build = "Win64"; Managed = "Facepunch.Steamworks.Win64.dll"; Natives = @("win-x64\steam_api64.dll") },
+    @{ Name = "linux-x64"; Build = "Posix"; Managed = "Facepunch.Steamworks.Posix.dll"; Natives = @("linux-x64\libsteam_api.so") },
+    @{ Name = "osx";       Build = "Posix"; Managed = "Facepunch.Steamworks.Posix.dll"; Natives = @("osx\libsteam_api.dylib") }
+)
+
+foreach ($platform in $platforms) {
+    dotnet build $steamProject -c $Configuration --nologo "-p:LaneFightSteamPlatform=$($platform.Build)"
+    if ($LASTEXITCODE -ne 0) {
+        throw "Build failed for LaneFight.Steam ($($platform.Build))."
     }
-    else {
-        Write-Warning "$file was not found in $steamOutputDir; Steam support needs it beside the Unity player."
+
+    $targetDir = Join-Path $pluginDir $platform.Name
+    New-Item -ItemType Directory -Force -Path $targetDir | Out-Null
+
+    Copy-Item (Join-Path $steamOutputDir "LaneFight.Steam.dll") $targetDir -Force
+    $steamPdb = Join-Path $steamOutputDir "LaneFight.Steam.pdb"
+    if (Test-Path $steamPdb) {
+        Copy-Item $steamPdb $targetDir -Force
+    }
+
+    Copy-Item (Join-Path $steamThirdParty $platform.Managed) $targetDir -Force
+
+    foreach ($native in $platform.Natives) {
+        $source = Join-Path $steamThirdParty "native\$native"
+        if (-not (Test-Path $source)) {
+            throw "Missing native library $source."
+        }
+
+        Copy-Item $source $targetDir -Force
     }
 }
 
@@ -61,3 +113,4 @@ if (Test-Path $appIdFile) {
 }
 
 Write-Host "Shared DLLs written to $pluginDir"
+Write-Host "Steam plugins: win-x64, linux-x64, osx"

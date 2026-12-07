@@ -31,6 +31,8 @@ No formatter, linter, or typecheck step is configured — build + test is the ve
   LiteNetLib transports; no engine types.
 - `src/LaneFight.Host` — authoritative `MatchHost` plus `NetworkMatchHost`/`NetworkMatchClient`.
 - `src/LaneFight.Steam` — Steam session, lobby metadata, and SDR `ITransport`.
+- `third_party/facepunch` — vendored Facepunch.Steamworks 2.5.2 managed wrappers and
+  Windows/Linux/macOS `steam_api` natives (see its `README.md`).
 - `src/LaneFight.Server` — console entrypoint (`net11.0`): smoke, UDP host, loopback demo.
 - `src/LaneFight.Client.Console` — scripted console client (`net11.0`).
 - `tests/LaneFight.Core.Tests` — xUnit (`net11.0`); `TestWorld` builds configs and scripted inputs.
@@ -57,8 +59,10 @@ No formatter, linter, or typecheck step is configured — build + test is the ve
   `Directory.Build.props` is evaluated before the project sets `TargetFramework`.
 - `Directory.Build.props` disables implicit usings; add explicit `using` directives.
 - `LaneFight.Steam` is optional; keep Steamworks types out of `Core`, `Net`, and `Host`.
-  Facepunch.Steamworks 2.3.3 ships Windows x64 native libraries only; Linux, macOS, and
-  Steam Deck need matching `steam_api` binaries before those builds can run.
+  Facepunch ships separate managed wrappers per native library name: Win64
+  (`steam_api64`) and Posix (`libsteam_api`). `Directory.Build.props` selects one from
+  the build host; `-p:LaneFightSteamPlatform=Posix` cross-builds the Posix flavor.
+  Do not reference the Facepunch NuGet package: it has the Windows wrapper only.
 - Steam development uses App ID 480 (`steam_appid.txt`); a purchased app id is required
   before release uploads.
 
@@ -94,6 +98,11 @@ No formatter, linter, or typecheck step is configured — build + test is the ve
   appears on messages. The client sees the host as peer 1.
 - `SteamSdrTransport` implements `IPeerMetrics`; RTT is parsed from Steam's
   `DetailedStatus()` text because Facepunch exposes no typed ping value.
+- `ConnectP2P` returns handle `0` on refusal, and Facepunch's `ConnectRelay` throws
+  `ArgumentException("Invalid Connection")` before the endpoint is built.
+  `RelayClientEndpoint` catches it and exposes `SteamSdrTransport.ConnectionFailure`
+  with the same-account hint; later disconnects are mapped by
+  `SteamConnectionDiagnostics.Describe(ConnectionInfo.EndReason)`. Keep both paths.
 - Dead heroes are skipped entirely (no movement, no attacks); respawn is not implemented.
 
 ## Testing
@@ -109,7 +118,8 @@ No formatter, linter, or typecheck step is configured — build + test is the ve
 - Session tests must create `NetworkMatchHost` and `NetworkMatchClient` before calling
   `LoopbackTransport.Connect()`, otherwise the host misses the `PeerConnected` event.
 - `LaneFight.Steam.Tests` never initializes Steam; a fake `IRelayEndpoint` covers peer
-  mapping, message routing, send slicing, ping delegation, and disposal.
+  mapping, message routing, send slicing, ping delegation, connection state/failure,
+  and disposal. `SteamConnectionDiagnosticsTests` covers the reason-to-text mapping.
 - `--steam-loopback` is the single-account proof and runs in one process. Steam rejects a
   P2P connection between two processes signed in as the same user (`ConnectP2P` returns 0),
   so the cross-process host/client test is manual and needs two accounts or two machines.
@@ -122,4 +132,6 @@ No formatter, linter, or typecheck step is configured — build + test is the ve
   creates the next `v0.0.x` tag. `1.0.0` is only allowed after an explicit beta exit.
 - `bin/`, `obj/`, and `artifacts/` are ignored. Unity's generated `.csproj`/`.sln` are
   ignored only under `src/LaneFight.Client.Unity`; the root `LaneFight.sln` is tracked.
-- git-lfs is not installed; LFS rules in `.gitattributes` are commented out.
+- `third_party/facepunch` binaries are tracked directly. git-lfs is not installed, so LFS
+  rules in `.gitattributes` stay commented out; keep that folder small (managed wrappers
+  and the three `steam_api` natives only).

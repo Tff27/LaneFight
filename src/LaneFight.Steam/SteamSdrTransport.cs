@@ -35,6 +35,18 @@ namespace LaneFight.Steam
 
         public event Action<PeerId>? PeerDisconnected;
 
+        /// <summary>
+        /// True when the underlying endpoint can send. For a host this means the
+        /// relay socket is open; for a client it means the host connection completed.
+        /// </summary>
+        public bool IsConnected => !_disposed && _endpoint.IsConnected;
+
+        /// <summary>
+        /// Actionable text when the endpoint failed to connect or was closed, or
+        /// null while healthy.
+        /// </summary>
+        public string? ConnectionFailure => _disposed ? null : _endpoint.FailureReason;
+
         public static SteamSdrTransport CreateHost(
             SteamSession session,
             int virtualPort = SteamApp.DefaultVirtualPort)

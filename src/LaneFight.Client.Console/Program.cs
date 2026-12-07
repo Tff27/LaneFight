@@ -109,11 +109,27 @@ namespace LaneFight.Client
             double nextInputAt = 0;
             int lastReportedTick = -1;
             bool reportedWaiting = false;
+            string? reportedFailure = null;
 
             while (clock.Elapsed.TotalSeconds < seconds)
             {
                 client.Poll();
                 double now = clock.Elapsed.TotalSeconds;
+
+                if (transport is SteamSdrTransport steam
+                    && steam.ConnectionFailure is string failure
+                    && !string.Equals(failure, reportedFailure, StringComparison.Ordinal))
+                {
+                    reportedFailure = failure;
+                    Console.Error.WriteLine("Steam SDR connection failed: " + failure);
+
+                    // A failure before the first Welcome will never recover on its
+                    // own; stop instead of waiting out the timeout.
+                    if (!steam.IsConnected && !client.IsAssigned)
+                    {
+                        return 1;
+                    }
+                }
 
                 if (!client.IsAssigned)
                 {

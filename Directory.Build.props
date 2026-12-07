@@ -6,4 +6,17 @@
     <Deterministic>true</Deterministic>
     <DebugType>portable</DebugType>
   </PropertyGroup>
+
+  <!--
+    Facepunch ships a separate managed wrapper per native library name. Select the
+    wrapper that matches the build host, and allow tools/build-core.ps1 to
+    cross-build the Posix flavor on Windows with -p:LaneFightSteamPlatform=Posix.
+  -->
+  <PropertyGroup>
+    <SteamThirdPartyDir>$(MSBuildThisFileDirectory)third_party/facepunch</SteamThirdPartyDir>
+    <LaneFightSteamPlatform Condition="'$(LaneFightSteamPlatform)' == '' and $([MSBuild]::IsOSPlatform('Windows'))">Win64</LaneFightSteamPlatform>
+    <LaneFightSteamPlatform Condition="'$(LaneFightSteamPlatform)' == ''">Posix</LaneFightSteamPlatform>
+    <SteamManagedAssembly Condition="'$(LaneFightSteamPlatform)' == 'Win64'">Facepunch.Steamworks.Win64</SteamManagedAssembly>
+    <SteamManagedAssembly Condition="'$(LaneFightSteamPlatform)' == 'Posix'">Facepunch.Steamworks.Posix</SteamManagedAssembly>
+  </PropertyGroup>
 </Project>
