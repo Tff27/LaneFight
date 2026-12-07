@@ -42,13 +42,16 @@ HUD, but a real match runs end to end.
   input instead of watching an idle hero
 - Remote heroes rendered from an interpolation buffer; the local hero predicted
   from unacknowledged input and reconciled against each snapshot
+- Arena feedback: billboard health bars, a white hit flash and scale punch on
+  damage, and dead heroes hidden, driven by snapshot health drops (no extra wire
+  message)
 - Headless verification: a Windows player build plus an in-player loopback
   self-test (`tools/unity-player-check.ps1`)
-- Next: damage and death feedback, then authored content
+- Next: authored content and the real two-account Steam run
 
-124 tests cover determinism, replays, snapshots, combat, message codecs,
+132 tests cover determinism, replays, snapshots, combat, message codecs,
 transports, live sessions, listen-server slots, interpolation, prediction,
-lobby metadata, ping parsing, diagnostics, and SDR peer routing.
+damage tracking, lobby metadata, ping parsing, diagnostics, and SDR peer routing.
 
 Linux, macOS, and Steam Deck builds are prepared but have not been run on those
 platforms yet, and the real Steam handshake still needs two accounts or two
