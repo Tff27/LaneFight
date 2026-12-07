@@ -38,6 +38,10 @@ namespace LaneFight.UnityClient
         private static void Run()
         {
             MatchConfig config = new MatchConfig();
+
+            // The self-test spawns teams 20 units apart. A long attack range makes
+            // the basic attack land so the run covers the damage-feedback path too.
+            config.BasicAttackRange = 50f;
             config.Validate();
 
             LoopbackTransport.CreatePair(out LoopbackTransport hostSide, out LoopbackTransport clientSide);
@@ -68,12 +72,16 @@ namespace LaneFight.UnityClient
             }
 
             float hostStartX = host.Match.Heroes[host.LocalPlayerId].Position.X;
-            host.SubmitLocalInput(new Vec2(1f, 0f), InputButtons.BasicAttack);
             client.SendInput(new Vec2(1f, 0f), InputButtons.BasicAttack);
+
+            // Baseline before the attacks land; the tracker only reports drops that
+            // happen after it has seen a snapshot.
+            DamageTracker damage = new DamageTracker();
+            damage.Observe(host.Match.CreateSnapshot());
 
             for (int i = 0; i < 10; i++)
             {
-                host.SubmitLocalInput(new Vec2(1f, 0f), InputButtons.None);
+                host.SubmitLocalInput(new Vec2(1f, 0f), i == 0 ? InputButtons.BasicAttack : InputButtons.None);
                 host.Tick();
                 client.Poll();
             }
@@ -114,12 +122,19 @@ namespace LaneFight.UnityClient
                 throw new InvalidOperationException("The predicted hero ignored its input.");
             }
 
+            damage.Observe(host.Match.CreateSnapshot());
+            if (!damage.TryDequeue(out DamageEvent damageEvent) || damageEvent.Amount <= 0f)
+            {
+                throw new InvalidOperationException("A landed basic attack produced no damage event.");
+            }
+
             Debug.Log(
                 "LaneFight self-test OK: host player " + host.LocalPlayerId
                 + ", remote player " + client.PlayerId
                 + ", tick " + latest.Tick
                 + ", predicted tick " + prediction.Tick
                 + ", snapshots " + client.SnapshotsReceived
+                + ", damage " + damageEvent.Amount.ToString("0")
                 + ", heroes " + latest.Heroes.Length + ".");
         }
     }

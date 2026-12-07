@@ -104,8 +104,10 @@ dotnet run --project src/LaneFight.Client.Console -- --steam-join <lobbyId> --se
 
 Expected in the Unity host HUD: connected players includes you (2 once the guest
 joins), the tick advances at 30 Hz, your own capsule moves when you press WASD,
-and the guest capsule moves as the console client circles. The console host is a
-dedicated server, so with `--steam-host` its own hero correctly stays idle.
+and the guest capsule moves as the console client circles. Every hero has a
+health bar; pressing Space near a guest makes its bar drop and its capsule flash
+white. The console host is a dedicated server, so with `--steam-host` its own
+hero correctly stays idle.
 
 ## 3. Diagnostics reference
 

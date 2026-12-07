@@ -116,6 +116,10 @@ No formatter, linter, or typecheck step is configured — build + test is the ve
 - `Match.Step` integrates movement through `HeroMotion` (`Velocity`/`Advance`), which
   sanitises NaN/Inf and clamps to the arena. Prediction shares that code, so change
   movement rules there rather than duplicating them.
+- `DamageTracker` compares hero health between consecutive snapshots and queues
+  `DamageEvent`s (hero id, amount, killing blow). It is the presentation contract for
+  hit feedback and needs no wire change. The first snapshot is only a baseline;
+  stale/duplicate ticks and healing do not emit damage.
 - LiteNetLib is 2.1.5 with `EventBasedNetListener`; call `reader.Recycle()` after copying
   inbound bytes. `LiteNetLibTransport.LocalPort` exposes the bound port (use `0` in tests).
 - `SteamSession.Initialize` calls `SteamClient.Init(480, false)`. Callbacks are pumped by

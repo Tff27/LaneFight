@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using LaneFight.Core.Math;
 using LaneFight.Core.Simulation;
 using LaneFight.Core.Snapshots;
@@ -20,8 +21,14 @@ namespace LaneFight.UnityClient
         private const double FixedStep = 1.0 / Match.TickRate;
         private const int MaxCatchUpTicks = 4;
 
+        /// <summary>Seconds a hero flashes white after taking damage.</summary>
+        public const float DamageFlashDuration = 0.2f;
+
         private readonly MatchConfig _config = new MatchConfig();
         private readonly SnapshotTimeline _timeline = new SnapshotTimeline();
+        private readonly DamageTracker _damage = new DamageTracker();
+        private readonly Dictionary<int, float> _flashTimers = new Dictionary<int, float>();
+        private readonly List<int> _flashKeys = new List<int>();
 
         private SteamSession _steam;
         private SteamLobby _lobby;
@@ -104,6 +111,8 @@ namespace LaneFight.UnityClient
                 TickClient();
                 AdvanceTimeline();
             }
+
+            UpdateDamageFeedback();
         }
 
         private void OnDestroy()
@@ -263,6 +272,8 @@ namespace LaneFight.UnityClient
             _wasConnected = false;
             _timeline.Clear();
             _predictor = null;
+            _damage.Reset();
+            _flashTimers.Clear();
         }
 
         private static uint CreateSeed()
@@ -295,6 +306,7 @@ namespace LaneFight.UnityClient
                 }
 
                 LatestSnapshot = _host.Match.CreateSnapshot();
+                _damage.Observe(LatestSnapshot);
                 _accumulator -= FixedStep;
                 ticks++;
             }
@@ -332,6 +344,7 @@ namespace LaneFight.UnityClient
             {
                 _timeline.Add(snapshot);
                 _predictor?.Reconcile(snapshot);
+                _damage.Observe(snapshot);
             }
 
             if (_client.IsAssigned && _predictor == null)
@@ -398,6 +411,48 @@ namespace LaneFight.UnityClient
 
             _timeline.Advance(Time.unscaledDeltaTime);
             _timeline.Sample();
+        }
+
+        /// <summary>
+        /// Seconds left on a hero's hit flash, or 0 when it was not hit recently.
+        /// The arena view uses it to tint and punch the hero.
+        /// </summary>
+        public float GetFlashRemaining(int heroId) =>
+            _flashTimers.TryGetValue(heroId, out float remaining) ? remaining : 0f;
+
+        /// <summary>
+        /// Ages every active flash and restarts one for each queued damage event.
+        /// Events come from snapshot health drops, so no extra wire message is sent.
+        /// </summary>
+        private void UpdateDamageFeedback()
+        {
+            if (_flashTimers.Count > 0)
+            {
+                _flashKeys.Clear();
+                foreach (KeyValuePair<int, float> entry in _flashTimers)
+                {
+                    _flashKeys.Add(entry.Key);
+                }
+
+                for (int i = 0; i < _flashKeys.Count; i++)
+                {
+                    int heroId = _flashKeys[i];
+                    float remaining = _flashTimers[heroId] - Time.unscaledDeltaTime;
+                    if (remaining <= 0f)
+                    {
+                        _flashTimers.Remove(heroId);
+                    }
+                    else
+                    {
+                        _flashTimers[heroId] = remaining;
+                    }
+                }
+            }
+
+            while (_damage.TryDequeue(out DamageEvent damage))
+            {
+                _flashTimers[damage.HeroId] = DamageFlashDuration;
+            }
         }
 
         /// <summary>Heroes the arena view can draw this frame.</summary>
