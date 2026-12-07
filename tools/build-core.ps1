@@ -109,7 +109,12 @@ foreach ($platform in $platforms) {
 
 $appIdFile = Join-Path $root "steam_appid.txt"
 if (Test-Path $appIdFile) {
-    Copy-Item $appIdFile $pluginDir -Force
+    if (Test-Path $unityProject) {
+        # The Unity editor's working directory is the project root, so the
+        # development app id has to sit there. Player builds get their own copy
+        # beside the executable; never ship this file in a release.
+        Copy-Item $appIdFile $unityProject -Force
+    }
 }
 
 Write-Host "Shared DLLs written to $pluginDir"

@@ -28,7 +28,12 @@ src/LaneFight.Client.Unity/[Ll]ogs/
 src/LaneFight.Client.Unity/[Uu]ser[Ss]ettings/
 src/LaneFight.Client.Unity/[Mm]emoryCaptures/
 src/LaneFight.Client.Unity/[Rr]ecordings/
-src/LaneFight.Client.Unity/Assets/Plugins/LaneFight/
+# Staged by tools/build-core.ps1; commit the .meta files, not the binaries.
+src/LaneFight.Client.Unity/steam_appid.txt
+src/LaneFight.Client.Unity/Assets/Plugins/LaneFight/**/*.dll
+src/LaneFight.Client.Unity/Assets/Plugins/LaneFight/**/*.pdb
+src/LaneFight.Client.Unity/Assets/Plugins/LaneFight/**/*.so
+src/LaneFight.Client.Unity/Assets/Plugins/LaneFight/**/*.dylib
 src/LaneFight.Client.Unity/Assets/Plugins/Steamworks/*.dll
 src/LaneFight.Client.Unity/Assets/Plugins/Steamworks/*.so
 src/LaneFight.Client.Unity/Assets/Plugins/Steamworks/*.dylib

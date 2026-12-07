@@ -81,6 +81,29 @@ Run the same test across two networks (for example home + mobile hotspot) to
 exercise relay selection. A LAN-only test can succeed through a direct path and
 hide relay problems.
 
+### Unity client
+
+The Unity client is an alternative host or client once the plugin staging is done
+(see [unity-integration.md](unity-integration.md)):
+
+- **Host in Unity**: open `src/LaneFight.Client.Unity`, press Play and choose
+  **Host a lobby**. The lobby id is shown in the HUD and can be copied.
+- **Join from Unity**: enter the lobby id and choose **Join lobby**. The arena
+  view draws one capsule per hero from the newest snapshot.
+- The player build (`LaneFight → Build Windows 64`) copies `steam_appid.txt`
+  beside `LaneFight.exe` for development runs. Remove it from a release upload.
+
+Because the same account cannot connect to itself, pair the Unity client with the
+console tool or a second machine/account:
+
+```powershell
+dotnet run --project src/LaneFight.Server -- --steam-host
+dotnet run --project src/LaneFight.Client.Console -- --steam-join <lobbyId> --seconds 60
+```
+
+Expected in the Unity host HUD: connected players increments, tick advances at
+30 Hz, and the guest capsule moves as the console client circles.
+
 ## 3. Diagnostics reference
 
 | Message | Meaning | Action |
