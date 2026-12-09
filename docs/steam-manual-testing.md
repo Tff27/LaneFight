@@ -65,6 +65,22 @@ account:
 dotnet run --project src/LaneFight.Client.Console -- --steam-join <lobbyId> --seconds 60
 ```
 
+If machine B has no .NET SDK, publish both sides on the development machine:
+
+```powershell
+.\tools\publish-steam.ps1                    # Windows x64
+.\tools\publish-steam.ps1 -Runtime linux-x64 # also osx-x64, osx-arm64
+```
+
+Copy `artifacts/publish/<runtime>/server` to machine A and
+`artifacts/publish/<runtime>/client` to machine B, then run
+`LaneFight.Server.exe --steam-host` and
+`LaneFight.Client.Console.exe --steam-join <lobbyId> --seconds 60` inside those
+folders. Each folder is self-contained: the .NET runtime, the matching Facepunch
+wrapper, the matching `steam_api` native, and `steam_appid.txt` are all included.
+Copy the whole folder, not just the executable. On Linux or macOS, run
+`chmod +x` on both binaries if the folder was copied from Windows.
+
 Checklist:
 
 - [ ] Host prints `Steam lobby <id> created` and `LaneFight Steam host ready`.

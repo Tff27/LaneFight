@@ -20,6 +20,7 @@ netcode — it is the accepted design and records the Unity/Godot/MonoGame trade
 - Single-account Steam smoke: `dotnet run --project src/LaneFight.Server -- --steam-loopback`
 - Console client: `dotnet run --project src/LaneFight.Client.Console -- --connect 127.0.0.1:7777`
 - Copy shared DLLs for Unity: `.\tools\build-core.ps1`
+- Publish Steam test folders: `.\tools\publish-steam.ps1 [-Runtime win-x64|linux-x64|osx-x64|osx-arm64]`
 - Unity build + player self-test: `.\tools\unity-player-check.ps1`
 - Unity player build (headless): `& "C:\Program Files\Unity\Hub\Editor\6000.6.12f1\Editor\Unity.exe" -batchmode -nographics -quit -projectPath src\LaneFight.Client.Unity -executeMethod LaneFight.UnityClient.EditorTools.LaneFightBuild.BuildWindows64FromCommandLine -logFile artifacts\unity-build.log`
 - Unity in-player smoke test: `.\artifacts\unity-build\LaneFight.exe -batchmode -nographics -lanefight-selftest -logFile artifacts\unity-selftest.log`
