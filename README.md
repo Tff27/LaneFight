@@ -89,6 +89,7 @@ tests/
 tools/
   build-core.ps1           Builds shared DLLs for the Unity project
   unity-player-check.ps1   Builds a Windows player and runs the in-player test
+  publish-steam.ps1        Publishes self-contained Steam host/client folders
 third_party/
   facepunch/               Vendored Facepunch.Steamworks 2.5.2 (Windows/Linux/macOS)
 docs/
@@ -178,6 +179,18 @@ happens, the client now prints the reason and the same-account hint instead of a
 bare `Invalid Connection`. See
 [docs/steam-manual-testing.md](docs/steam-manual-testing.md) for the full
 two-account checklist.
+
+To test on a second machine without the .NET SDK, publish both sides:
+
+```powershell
+.\tools\publish-steam.ps1                  # Windows x64: artifacts/publish/win-x64
+.\tools\publish-steam.ps1 -Runtime linux-x64
+.\tools\publish-steam.ps1 -Runtime osx-arm64
+```
+
+Each target gets a `server` and a `client` folder with the runtime, the Steam
+wrapper, the right native library, and `steam_appid.txt`. Copy a whole folder to
+its machine and run the executables inside it.
 
 ### Play in Unity
 
